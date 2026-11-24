@@ -32,7 +32,7 @@ export default function SignInPage() {
         setError(data?.error || "Invalid credentials.");
       } else {
         setInfo(data?.message || "Signed in successfully.");
-        setTimeout(() => router.push("/dashboard"), 700);
+        setTimeout(() => window.location.assign("/dashboard"), 400);
       }
     } catch {
       setError("Network error while signing in.");

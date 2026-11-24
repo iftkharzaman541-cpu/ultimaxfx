@@ -577,8 +577,13 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
     try {
-      const res = await fetch("/api/dashboard", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("/api/dashboard", { cache: "no-store", credentials: "include", signal: controller.signal });
+      if (res.status === 401) {
+        window.location.assign("/signin");
+        return;
+      }
       const data = await res.json();
+      if (!res.ok) return;
       if (data.user) {
         setUser(data.user);
         setProfileFullName(data.user.full_name || "");
@@ -756,8 +761,9 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
             }
           } catch {}
         }
-        const mergedTimes = serverTimes.length > 0 ? serverTimes : localTimes;
-        if (alive) setUfxCustomTimes(mergedTimes);
+        const rawMerged = serverTimes.length > 0 ? serverTimes : localTimes;
+      const mergedTimes = rawMerged.length > 0 ? rawMerged : ["14:00", "19:00", "22:00"];
+      if (alive) setUfxCustomTimes(mergedTimes);
 
         const isLive = Boolean(ctrl?.signal_live || ctrl?.active);
         const side: "BUY" | "SELL" = ctrl?.signal_side === "SELL" ? "SELL" : "BUY";
@@ -1167,7 +1173,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                 </div>
             <div className="rounded-xl bg-[#090D16] border border-white/[0.08] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
               {(() => {
-                const rawBal = Number(((user as any)?.balance) ?? ((user as any)?.available_balance) ?? ((user as any)?.wallet_balance) ?? 0);
+                const rawBal = Number(user?.trading_pool || 0) + Number(user?.withdrawable_balance || 0) + Number((user as any)?.balance ?? (user as any)?.available_balance ?? (user as any)?.wallet_balance ?? 0);
                 const hasFundedBalance = rawBal > 0;
                 const isPrimeUser = rawBal >= 1000;
                 const todayLabel = new Date().toLocaleDateString("en-US", { timeZone: "Asia/Karachi", month: "short", day: "2-digit", year: "numeric" });
@@ -1246,7 +1252,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                           {todayLabel}
                         </span>
                         <span className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${isPrimeUser ? "bg-amber-500/15 border-amber-400/35 text-[#F5A623]" : "bg-sky-500/10 border-sky-400/25 text-sky-300"}`}>
-                          {isPrimeUser ? "PRIME ($1,000+)" : "STANDARD"}
+                          {isPrimeUser ? "PRIME ($1,000+)" : (Number(user?.trading_pool || 0) + Number(user?.withdrawable_balance || 0) < 50 ? "No plan" : "STANDARD")}
                         </span>
                       </div>
                     </div>

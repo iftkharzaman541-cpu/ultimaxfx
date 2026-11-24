@@ -3,6 +3,27 @@ import { Pool } from "pg";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
+function resolveSessionUserId(req: NextRequest, bodyUserId: unknown): number {
+  const names = ["ultimaxfx_session", "ultimax_session", "session", "token", "auth_token", "user_session"];
+  for (const n of names) {
+    const raw = req.cookies.get(n)?.value?.trim();
+    if (!raw) continue;
+    if (/^\d+$/.test(raw)) return Number(raw);
+    try {
+      if (raw.includes(".")) {
+        const p = JSON.parse(Buffer.from(raw.split(".")[1], "base64url").toString("utf8"));
+        const id = Number(p?.id || p?.userId || p?.sub);
+        if (Number.isFinite(id) && id > 0) return id;
+      }
+      const parsed = JSON.parse(decodeURIComponent(raw));
+      if (typeof parsed === "number" && Number.isFinite(parsed) && parsed > 0) return parsed;
+      const id = Number(parsed?.id || parsed?.userId);
+      if (Number.isFinite(id) && id > 0) return id;
+    } catch {}
+  }
+  return Number(bodyUserId) || 0;
+}
+
 export async function POST(req: NextRequest) {
 
     await pool.query(`
@@ -23,7 +44,10 @@ export async function POST(req: NextRequest) {
     };
 
   try {
-    const { action, userId, payload } = await req.json();
+    const body = await req.json();
+    const action = body?.action;
+    const payload = body?.payload;
+    const userId = resolveSessionUserId(req, body?.userId);
     if (!userId) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
 
     const uRes = await pool.query("SELECT * FROM users WHERE id = $1 LIMIT 1", [userId]);

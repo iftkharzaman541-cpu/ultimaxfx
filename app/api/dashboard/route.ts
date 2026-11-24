@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import { Pool } from "pg";
 import crypto from "crypto";
 
@@ -115,21 +116,32 @@ function defaultPayload() {
   };
 }
 
-function decodeSession(req: NextRequest): { id?: number; email?: string; username?: string } {
-  const names = ["ultimax_session", "session", "token", "auth_token", "user_session"];
+async function decodeSession(req: NextRequest): Promise<{ id?: number; email?: string; username?: string }> {
+  const names = ["ultimaxfx_session", "ultimax_session", "session", "token", "auth_token", "user_session"];
   for (const n of names) {
-    const val = req.cookies.get(n)?.value;
+    let val = req.cookies.get(n)?.value;
+    if (!val) {
+      try {
+        const jar = await cookies();
+        val = jar.get(n)?.value;
+      } catch {}
+    }
     if (!val) continue;
+    const trimmed = val.trim();
+    if (/^\d+$/.test(trimmed)) {
+      return { id: Number(trimmed) };
+    }
     try {
-      if (val.includes(".")) {
-        const p = JSON.parse(Buffer.from(val.split(".")[1], "base64url").toString("utf8"));
+      if (trimmed.includes(".")) {
+        const p = JSON.parse(Buffer.from(trimmed.split(".")[1], "base64url").toString("utf8"));
         return { id: Number(p.id || p.userId || p.sub) || undefined, email: p.email, username: p.username };
       }
-      const parsed = JSON.parse(decodeURIComponent(val));
-      return { id: Number(parsed.id || parsed.userId) || undefined, email: parsed.email, username: parsed.username };
-    } catch {
-      if (/^\d+$/.test(val)) return { id: Number(val) };
-    }
+      const parsed = JSON.parse(decodeURIComponent(trimmed));
+      if (typeof parsed === "number" && Number.isFinite(parsed)) {
+        return { id: parsed };
+      }
+      return { id: Number(parsed?.id || parsed?.userId) || undefined, email: parsed?.email, username: parsed?.username };
+    } catch {}
   }
   return {};
 }
@@ -137,12 +149,14 @@ function decodeSession(req: NextRequest): { id?: number; email?: string; usernam
 export async function GET(req: NextRequest) {
   try {
     await ensureSchemaOnce();
-    const s = decodeSession(req);
+    const s = await decodeSession(req);
+    if (!s.id && !s.email && !s.username) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
     let userRes;
     if (s.id) userRes = await pool.query("SELECT * FROM users WHERE id = $1 LIMIT 1", [s.id]);
     else if (s.email) userRes = await pool.query("SELECT * FROM users WHERE email = $1 LIMIT 1", [s.email]);
-    else if (s.username) userRes = await pool.query("SELECT * FROM users WHERE username = $1 LIMIT 1", [s.username]);
-    else userRes = await pool.query("SELECT * FROM users ORDER BY id DESC LIMIT 1");
+    else userRes = await pool.query("SELECT * FROM users WHERE username = $1 LIMIT 1", [s.username]);
 
     if (!userRes || userRes.rows.length === 0) {
       return NextResponse.json(defaultPayload());
