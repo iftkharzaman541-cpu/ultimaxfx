@@ -1,0 +1,10 @@
+{
+  "name": "UltimaxFX — Pro Trading Signals",
+  "short_name": "UltimaxFX",
+  "description": "Trade global markets, one tap at a time.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#07090F",
+  "theme_color": "#07090F",
+  "orientation": "portrait"
+}

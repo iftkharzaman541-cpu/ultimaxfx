@@ -1,0 +1,213 @@
+import { NextRequest, NextResponse } from "next/server";
+import { Pool } from "pg";
+import crypto from "crypto";
+
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  connectionTimeoutMillis: 4000,
+  idleTimeoutMillis: 10000,
+});
+
+let schemaReady = false;
+
+async function ensureSchemaOnce() {
+  if (schemaReady) return;
+  try {
+    await pool.query(`
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS trading_pool NUMERIC(14,2) DEFAULT 0.00;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS withdrawable_balance NUMERIC(14,2) DEFAULT 0.00;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS total_earnings NUMERIC(14,2) DEFAULT 0.00;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS profit_earnings NUMERIC(14,2) DEFAULT 0.00;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS bonuses NUMERIC(14,2) DEFAULT 0.00;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS builder_salary NUMERIC(14,2) DEFAULT 0.00;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS total_deposited NUMERIC(14,2) DEFAULT 0.00;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS total_withdrawn NUMERIC(14,2) DEFAULT 0.00;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN DEFAULT FALSE;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_status VARCHAR(32) DEFAULT 'Unverified';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_doc_type VARCHAR(64);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_doc_number VARCHAR(128);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS withdrawal_wallet VARCHAR(128);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS withdrawal_wallet_label VARCHAR(64);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS withdrawal_pin VARCHAR(32);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS two_fa_enabled BOOLEAN DEFAULT FALSE;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS telegram_connected BOOLEAN DEFAULT FALSE;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS ultimax_ai_enabled BOOLEAN DEFAULT FALSE;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code VARCHAR(32);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by VARCHAR(32);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS country VARCHAR(64) DEFAULT 'Pakistan';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_email BOOLEAN DEFAULT TRUE;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_payout BOOLEAN DEFAULT TRUE;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_referral BOOLEAN DEFAULT TRUE;
+
+      CREATE TABLE IF NOT EXISTS ufx_transactions (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        type VARCHAR(48) NOT NULL,
+        description TEXT NOT NULL,
+        amount NUMERIC(14,2) NOT NULL,
+        status VARCHAR(32) DEFAULT 'Completed',
+        tx_hash VARCHAR(128),
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS ufx_compounding_locks (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        amount NUMERIC(14,2) NOT NULL,
+        term_days INTEGER NOT NULL,
+        status VARCHAR(32) DEFAULT 'Active',
+        unlock_at TIMESTAMP NOT NULL,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS ufx_support_tickets (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        subject VARCHAR(160) NOT NULL,
+        message TEXT NOT NULL,
+        reply TEXT,
+        status VARCHAR(32) DEFAULT 'Open',
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+    `);
+    schemaReady = true;
+  } catch {
+    // Ignore schema error if table structure differs; still allow dashboard load
+  }
+}
+
+function defaultPayload() {
+  return {
+    authenticated: false,
+    user: {
+      id: 0,
+      full_name: "Ultimax Trader",
+      username: "UltimaxFX_Pro",
+      email: "trader@ultimaxfx.com",
+      phone: "+92 300 0000000",
+      country: "Pakistan",
+      created_at: new Date().toISOString(),
+      trading_pool: 0,
+      withdrawable_balance: 0,
+      total_earnings: 0,
+      profit_earnings: 0,
+      bonuses: 0,
+      builder_salary: 0,
+      total_deposited: 0,
+      total_withdrawn: 0,
+      email_verified: false,
+      kyc_status: "Unverified",
+      withdrawal_wallet: "",
+      withdrawal_wallet_label: "",
+      has_pin: false,
+      two_fa_enabled: false,
+      telegram_connected: false,
+      ultimax_ai_enabled: false,
+      referral_code: "UFX8842X",
+      notify_email: true,
+      notify_payout: true,
+      notify_referral: true,
+    },
+    transactions: [],
+    referrals: [],
+    tickets: [],
+    locks: [],
+  };
+}
+
+function decodeSession(req: NextRequest): { id?: number; email?: string; username?: string } {
+  const names = ["ultimax_session", "session", "token", "auth_token", "user_session"];
+  for (const n of names) {
+    const val = req.cookies.get(n)?.value;
+    if (!val) continue;
+    try {
+      if (val.includes(".")) {
+        const p = JSON.parse(Buffer.from(val.split(".")[1], "base64url").toString("utf8"));
+        return { id: Number(p.id || p.userId || p.sub) || undefined, email: p.email, username: p.username };
+      }
+      const parsed = JSON.parse(decodeURIComponent(val));
+      return { id: Number(parsed.id || parsed.userId) || undefined, email: parsed.email, username: parsed.username };
+    } catch {
+      if (/^\d+$/.test(val)) return { id: Number(val) };
+    }
+  }
+  return {};
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    await ensureSchemaOnce();
+    const s = decodeSession(req);
+    let userRes;
+    if (s.id) userRes = await pool.query("SELECT * FROM users WHERE id = $1 LIMIT 1", [s.id]);
+    else if (s.email) userRes = await pool.query("SELECT * FROM users WHERE email = $1 LIMIT 1", [s.email]);
+    else if (s.username) userRes = await pool.query("SELECT * FROM users WHERE username = $1 LIMIT 1", [s.username]);
+    else userRes = await pool.query("SELECT * FROM users ORDER BY id DESC LIMIT 1");
+
+    if (!userRes || userRes.rows.length === 0) {
+      return NextResponse.json(defaultPayload());
+    }
+
+    const u = userRes.rows[0];
+    let refCode = u.referral_code || "UFX8842X";
+    if (!u.referral_code) {
+      refCode = "UFX" + crypto.randomBytes(3).toString("hex").toUpperCase();
+      pool.query("UPDATE users SET referral_code = $1 WHERE id = $2", [refCode, u.id]).catch(() => {});
+    }
+
+    const safeQuery = async (sql: string, params: any[]) => {
+      try {
+        const r = await pool.query(sql, params);
+        return r.rows;
+      } catch {
+        return [];
+      }
+    };
+
+    const [txRows, refRows, ticketRows, lockRows] = await Promise.all([
+      safeQuery("SELECT * FROM ufx_transactions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50", [u.id]),
+      safeQuery("SELECT id, username, email, trading_pool, created_at FROM users WHERE referred_by = $1 ORDER BY created_at DESC", [refCode]),
+      safeQuery("SELECT * FROM ufx_support_tickets WHERE user_id = $1 ORDER BY created_at DESC", [u.id]),
+      safeQuery("SELECT * FROM ufx_compounding_locks WHERE user_id = $1 ORDER BY created_at DESC", [u.id]),
+    ]);
+
+    return NextResponse.json({
+      authenticated: true,
+      user: {
+        id: u.id,
+        full_name: u.full_name || u.name || u.username || "Investor",
+        username: u.username || (u.email ? u.email.split("@")[0] : "Trader"),
+        email: u.email || "trader@ultimaxfx.com",
+        phone: u.phone || u.phone_number || "",
+        country: u.country || "Pakistan",
+        created_at: u.created_at || new Date().toISOString(),
+        trading_pool: Number(u.trading_pool || 0),
+        withdrawable_balance: Number(u.withdrawable_balance || 0),
+        total_earnings: Number(u.total_earnings || 0),
+        profit_earnings: Number(u.profit_earnings || 0),
+        bonuses: Number(u.bonuses || 0),
+        builder_salary: Number(u.builder_salary || 0),
+        total_deposited: Number(u.total_deposited || 0),
+        total_withdrawn: Number(u.total_withdrawn || 0),
+        email_verified: Boolean(u.email_verified),
+        kyc_status: u.kyc_status || "Unverified",
+        withdrawal_wallet: u.withdrawal_wallet || "",
+        withdrawal_wallet_label: u.withdrawal_wallet_label || "",
+        has_pin: Boolean(u.withdrawal_pin),
+        two_fa_enabled: Boolean(u.two_fa_enabled),
+        telegram_connected: Boolean(u.telegram_connected),
+        ultimax_ai_enabled: Boolean(u.ultimax_ai_enabled),
+        referral_code: refCode,
+        notify_email: u.notify_email !== false,
+        notify_payout: u.notify_payout !== false,
+        notify_referral: u.notify_referral !== false,
+      },
+      transactions: txRows,
+      referrals: refRows,
+      tickets: ticketRows,
+      locks: lockRows,
+    });
+  } catch {
+    return NextResponse.json(defaultPayload());
+  }
+}

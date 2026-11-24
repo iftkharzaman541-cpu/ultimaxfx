@@ -1,26 +1,119 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg-primary: #07090F;
+  --bg-card: #0C101A;
+  --gold-primary: #F5A623;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  scroll-behavior: smooth;
+  background-color: #07090F;
+  color: #F8FAFC;
+  font-size: 15px;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: #07090F;
+  color: #F8FAFC;
+  overflow-x: hidden;
 }
+
+@keyframes marquee {
+  0% { transform: translateX(0%); }
+  100% { transform: translateX(-50%); }
+}
+
+.animate-marquee {
+  display: flex;
+  width: max-content;
+  animation: marquee 34s linear infinite;
+}
+
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+
+.btn-gold-glow {
+  background: linear-gradient(135deg, #F5A623 0%, #F7B538 50%, #E08E0B 100%);
+  color: #07090F;
+  font-weight: 700;
+  box-shadow: 0 0 22px rgba(245, 166, 35, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition: all 0.25s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-gold-glow:hover {
+  transform: translateY(-1.5px);
+  box-shadow: 0 6px 28px rgba(245, 166, 35, 0.55);
+}
+
+.btn-dark-gold {
+  background: rgba(14, 19, 31, 0.92);
+  border: 1px solid rgba(245, 166, 35, 0.3);
+  color: #F5A623;
+  font-weight: 600;
+  transition: all 0.25s ease;
+}
+
+.btn-dark-gold:hover {
+  background: rgba(245, 166, 35, 0.1);
+  border-color: rgba(245, 166, 35, 0.65);
+}
+
+.card-gold-frame {
+  background: linear-gradient(180deg, #0D121E 0%, #090C14 100%);
+  border: 1px solid rgba(245, 166, 35, 0.42);
+  box-shadow: 0 0 40px rgba(245, 166, 35, 0.13), inset 0 1px 0 rgba(245, 166, 35, 0.2);
+}
+
+.card-obsidian {
+  background: linear-gradient(180deg, #0D121E 0%, #0A0E17 100%);
+  border: 1px solid #1A2234;
+  transition: all 0.25s ease;
+}
+
+.card-obsidian:hover {
+  border-color: rgba(245, 166, 35, 0.38);
+  transform: translateY(-2px);
+}
+
+.badge-gold {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.24rem 0.75rem;
+  border-radius: 9999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: rgba(245, 166, 35, 0.1);
+  border: 1px solid rgba(245, 166, 35, 0.32);
+  color: #F5A623;
+}
+
+input[type="range"].gold-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 999px;
+  background: #1E2638;
+  outline: none;
+}
+
+input[type="range"].gold-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #F5A623;
+  cursor: pointer;
+  box-shadow: 0 0 12px rgba(245, 166, 35, 0.8);
+  border: 2px solid #07090F;
+}
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
