@@ -163,10 +163,29 @@ export async function GET(req: NextRequest) {
     }
 
     const u = userRes.rows[0];
-    let refCode = u.referral_code || "UFX8842X";
-    if (!u.referral_code) {
-      refCode = "UFX" + crypto.randomBytes(3).toString("hex").toUpperCase();
-      pool.query("UPDATE users SET referral_code = $1 WHERE id = $2", [refCode, u.id]).catch(() => {});
+    let refCode = String(u.referral_code || "").trim();
+    let needsUniqueCode = !refCode || refCode === "UFX8842X" || (u.referred_by && refCode.toLowerCase() === String(u.referred_by).trim().toLowerCase());
+    if (!needsUniqueCode) {
+      try {
+        const dupRes = await pool.query("SELECT id FROM users WHERE UPPER(referral_code) = UPPER($1) AND id <> $2 LIMIT 1", [refCode, u.id]);
+        if (dupRes.rows.length > 0) needsUniqueCode = true;
+      } catch {}
+    }
+    if (needsUniqueCode) {
+      for (let attempt = 0; attempt < 15; attempt++) {
+        const candidate = "UFX" + crypto.randomBytes(3).toString("hex").toUpperCase();
+        try {
+          const check = await pool.query("SELECT id FROM users WHERE UPPER(referral_code) = $1 LIMIT 1", [candidate]);
+          if (check.rows.length === 0) {
+            refCode = candidate;
+            break;
+          }
+        } catch {
+          refCode = candidate;
+          break;
+        }
+      }
+      await pool.query("UPDATE users SET referral_code = $1 WHERE id = $2", [refCode, u.id]).catch(() => {});
     }
 
     const safeQuery = async (sql: string, params: any[]) => {

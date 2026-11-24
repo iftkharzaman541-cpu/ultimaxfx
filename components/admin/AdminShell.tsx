@@ -47,12 +47,13 @@ export default function AdminShell({
     setTimeout(() => setToast(null), 4000);
   }, []);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (opts: { silent?: boolean } = {}) => {
+    const silent = Boolean(opts.silent);
     try {
       const res = await fetch("/api/admin/overview", { cache: "no-store" });
       const json = await res.json();
       if (!res.ok) {
-        notify("err", json.error || "Failed to load admin data.");
+        if (!silent) notify("err", json.error || "Failed to load admin data.");
         return;
       }
       setData({
@@ -61,14 +62,31 @@ export default function AdminShell({
         transactions: json.transactions || [],
       });
     } catch {
-      notify("err", "Network error loading admin data.");
+      if (!silent) notify("err", "Network error loading admin data.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [notify]);
 
   useEffect(() => {
     refresh();
+    const interval = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        refresh({ silent: true });
+      }
+    }, 3000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        refresh({ silent: true });
+      }
+    };
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [refresh]);
 
   return (

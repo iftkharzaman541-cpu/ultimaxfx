@@ -573,7 +573,8 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
     setTimeout(() => setToast(null), 4500);
   };
 
-  const loadDashboard = async () => {
+  const loadDashboard = async (opts: { silent?: boolean } = {}) => {
+    const silent = Boolean(opts.silent);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
     try {
@@ -607,11 +608,30 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
       });
     } finally {
       clearTimeout(timer);
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
-  useEffect(() => { loadDashboard(); }, []);
+  useEffect(() => {
+    loadDashboard();
+    const interval = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        loadDashboard({ silent: true });
+      }
+    }, 3000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        loadDashboard({ silent: true });
+      }
+    };
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
 
   const runAction = async (action: string, payload: Record<string, any> = {}, onSuccess?: () => void) => {
     if (!user) return;
@@ -1240,7 +1260,16 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                   <div className="w-full flex flex-col gap-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5">
-                        <div className="w-9 h-9 rounded-full bg-[#F5A623]/15 border border-[#F5A623]/35 flex items-center justify-center text-[#F5A623] text-sm shrink-0">📡</div>
+                        <div className="relative w-9 h-9 rounded-full bg-[#F5A623]/15 border border-[#F5A623]/40 flex items-center justify-center text-[#F5A623] shrink-0 overflow-visible shadow-[0_0_16px_rgba(245,166,35,0.25)]">
+                <span className="absolute inset-0 rounded-full border border-[#F5A623]/45 animate-ping opacity-60 pointer-events-none" />
+                <svg className="w-4 h-4 relative z-10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" className="animate-pulse" />
+                  <path d="M8.5 8.5a5 5 0 0 0 0 7" className="animate-pulse [animation-delay:120ms]" />
+                  <path d="M15.5 8.5a5 5 0 0 1 0 7" className="animate-pulse [animation-delay:120ms]" />
+                  <path d="M5.7 5.7a9 9 0 0 0 0 12.6" className="animate-pulse [animation-delay:240ms]" />
+                  <path d="M18.3 5.7a9 9 0 0 1 0 12.6" className="animate-pulse [animation-delay:240ms]" />
+                </svg>
+              </div>
                         <div>
                           <p className="text-xs font-bold uppercase tracking-wider text-white">
                             SIGNAL SCHEDULE
@@ -1492,7 +1521,105 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                 </div>
               </div>
 
-              <div className="ufx-card rounded-2xl p-5 space-y-4 overflow-x-auto">
+              {/* Earnings Overview & Referral Program */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-7 ufx-card rounded-2xl p-5 flex flex-col justify-between gap-4 border border-[#F5A623]/20">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[#F5A623] text-sm font-bold">📈</span>
+                  <h2 className="text-xs md:text-sm font-bold text-white uppercase tracking-wider">
+                    Earnings Overview
+                  </h2>
+                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-[#121827] border border-white/10 text-[11px] font-semibold text-slate-300">
+                  Live Account
+                </span>
+              </div>
+
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
+                  Total Earnings
+                </p>
+                <p className="text-2xl md:text-3xl font-black font-mono text-white mt-1">
+                  ${Number(user?.total_earnings || 0).toFixed(2)}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="rounded-xl bg-[#0A0E17]/90 border border-white/[0.07] p-3">
+                  <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                    Profit Earnings
+                  </p>
+                  <p className="text-sm font-extrabold font-mono text-emerald-400 mt-1">
+                    ${Number(user?.profit_earnings || 0).toFixed(2)}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-[#0A0E17]/90 border border-white/[0.07] p-3">
+                  <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                    Bonuses
+                  </p>
+                  <p className="text-sm font-extrabold font-mono text-[#F5A623] mt-1">
+                    ${Number(user?.bonuses || 0).toFixed(2)}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-[#0A0E17]/90 border border-white/[0.07] p-3">
+                  <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                    Builder Salary
+                  </p>
+                  <p className="text-sm font-extrabold font-mono text-sky-300 mt-1">
+                    ${Number(user?.builder_salary || 0).toFixed(2)}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 ufx-card rounded-2xl p-5 flex flex-col justify-between gap-4 border border-[#F5A623]/20">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[#F5A623] text-sm font-bold">🔗</span>
+                  <h2 className="text-xs md:text-sm font-bold text-white uppercase tracking-wider">
+                    Referral Program
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("referrals")}
+                  className="text-xs font-bold text-[#F5A623] hover:underline"
+                >
+                  Open &gt;
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-[11px] text-slate-400 font-medium">Your Referral Link</p>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={referralUrl || `https://ultimaxfx.com/register?ref=${user?.referral_code || user?.id || "UFX"}`}
+                    className="w-full rounded-xl bg-[#0A0E17]/90 border border-white/10 px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => copyText(referralUrl || `https://ultimaxfx.com/register?ref=${user?.referral_code || user?.id || "UFX"}`, "Referral link")}
+                    className="px-3 py-2 rounded-xl bg-[#121827] hover:bg-[#192236] border border-white/15 text-xs font-bold text-white shrink-0"
+                  >
+                    Copy
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab("referrals")}
+                className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#F5A623] to-[#D9820B] text-[#07090F] text-xs font-extrabold tracking-wide shadow-[0_4px_18px_rgba(245,166,35,0.28)] hover:brightness-105 transition"
+              >
+                Manage Referrals
+              </button>
+            </div>
+          </div>
+
+          <div className="ufx-card rounded-2xl p-5 space-y-4 overflow-x-auto">
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-white">RECENT TRANSACTIONS</h3>
                   <button onClick={() => setActiveTab("transactions")} className="text-xs font-semibold text-[#F5A623] hover:underline">View All &gt;</button>
@@ -2122,7 +2249,70 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                   {/* Right: Institutional BUY / SELL Execution Terminal */}
                   <div className="xl:col-span-3 rounded-2xl bg-[#0B0F19] border border-white/[0.08] p-4 flex flex-col justify-between space-y-3.5">
                     <div className="space-y-3">
-                      <div className="grid grid-cols-2 gap-2">
+                      {(() => {
+                      const planName = String((user as any)?.plan || (user as any)?.account_plan || (user as any)?.tier || "standard").trim().toLowerCase();
+                      const isStandardOrPrime = !planName || planName === "standard" || planName === "prime" || planName.includes("standard") || planName.includes("prime");
+                      const sigBalance = Number(user?.trading_pool ?? 0);
+                      const hideTradingTicket = isStandardOrPrime && sigBalance < 50;
+
+                      if (hideTradingTicket) {
+                        return (
+                          <div className="space-y-2.5">
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab("referrals")}
+                              className="w-full text-left rounded-xl bg-[#0D1322] hover:bg-[#131C31] border border-white/[0.08] hover:border-[#F5A623]/40 p-3 space-y-1 transition cursor-pointer"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-xs">👥</span>
+                                  <p className="text-xs font-bold text-white">Unlock the referral signal</p>
+                                </div>
+                                <span className="text-[11px] font-bold text-[#F5A623]">Open &gt;</span>
+                              </div>
+                              <p className="text-[11px] leading-relaxed text-slate-400">
+                                When someone you refer funds their Signals pool, you get an extra signal a day at 18:00 UTC for 3 days.
+                              </p>
+                            </button>
+
+                            <div className="rounded-xl bg-[#0B0F19] border border-dashed border-white/[0.12] px-4 py-4 text-center space-y-1.5">
+                              <div className="text-xs font-mono text-slate-400">((o))</div>
+                              <p className="text-xs font-bold text-white">No signals available at this time</p>
+                              <p className="text-[11px] text-slate-400 leading-snug">
+                                Live signals appear here when published — check back shortly.
+                              </p>
+                            </div>
+
+                            <div className="pt-2 border-t border-white/[0.07] space-y-2">
+                              <div className="grid grid-cols-3 gap-1.5 text-center">
+                                <div className="rounded-lg bg-[#070A12] border border-white/[0.06] p-2">
+                                  <p className="text-[9px] text-slate-400">POOL</p>
+                                  <p className="text-[11px] font-mono font-extrabold text-[#F5A623] mt-0.5">${user.trading_pool.toFixed(0)}</p>
+                                </div>
+                                <div className="rounded-lg bg-[#070A12] border border-white/[0.06] p-2">
+                                  <p className="text-[9px] text-slate-400">FUNDED</p>
+                                  <p className="text-[11px] font-mono font-extrabold text-white mt-0.5">${user.total_deposited.toFixed(0)}</p>
+                                </div>
+                                <div className="rounded-lg bg-[#070A12] border border-white/[0.06] p-2">
+                                  <p className="text-[9px] text-slate-400">PROFIT</p>
+                                  <p className="text-[11px] font-mono font-extrabold text-emerald-400 mt-0.5">${user.profit_earnings.toFixed(0)}</p>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setActiveTab("wallet")}
+                                className="ufx-gold-btn w-full py-2.5 rounded-xl text-xs cursor-pointer"
+                              >
+                                ↓ Fund Signals Trading Pool
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <>
+<div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
                           onClick={() => setMarginMode(marginMode === "Cross" ? "Isolated" : "Cross")}
@@ -2277,35 +2467,52 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                         </div>
                       )}
 
-                      {/* Institutional Two-Line BUY / SELL Buttons with Live Execution Price */}
-                      <div className="grid grid-cols-2 gap-2.5 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => handlePlaceOrder("BUY")}
-                          className="py-2.5 px-3 rounded-xl bg-gradient-to-b from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 active:scale-[0.99] text-[#03150E] shadow-[0_8px_22px_rgba(16,185,129,0.3)] border border-emerald-300/30 transition-all cursor-pointer flex flex-col items-center justify-center leading-tight"
-                        >
-                          <span className="text-[11px] font-black tracking-wide uppercase">
-                            {orderType === "Limit" ? "Buy Limit" : "Buy / Long"}
-                          </span>
-                          <span className="text-xs font-mono font-extrabold mt-0.5 opacity-95">
-                            ${buyBtnPrice.toFixed(2)}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handlePlaceOrder("SELL")}
-                          className="py-2.5 px-3 rounded-xl bg-gradient-to-b from-rose-500 to-rose-600 hover:from-rose-400 hover:to-rose-500 active:scale-[0.99] text-white shadow-[0_8px_22px_rgba(244,63,94,0.3)] border border-rose-300/25 transition-all cursor-pointer flex flex-col items-center justify-center leading-tight"
-                        >
-                          <span className="text-[11px] font-black tracking-wide uppercase">
-                            {orderType === "Limit" ? "Sell Limit" : "Sell / Short"}
-                          </span>
-                          <span className="text-xs font-mono font-extrabold mt-0.5 opacity-95">
-                            ${sellBtnPrice.toFixed(2)}
-                          </span>
-                        </button>
-                      </div>
-                    </div>
+                      {/* Institutional Two-Line BUY / SELL Buttons (Hidden under $50 for Standard & Prime plans) */}
+                      {(() => {
+                        const planName = String((user as any)?.plan || (user as any)?.account_plan || (user as any)?.tier || "standard").trim().toLowerCase();
+                        const isStandardOrPrime = !planName || planName === "standard" || planName === "prime" || planName.includes("standard") || planName.includes("prime");
+                        const sigBalance = Number(user?.trading_pool ?? 0);
+                        if (isStandardOrPrime && sigBalance < 50) return null;
+                        return (
+                          <div className="grid grid-cols-2 gap-2.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => handlePlaceOrder("BUY")}
+                              className="py-2.5 px-3 rounded-xl bg-gradient-to-b from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 active:scale-[0.99] text-[#03150E] shadow-[0_8px_22px_rgba(16,185,129,0.3)] border border-emerald-300/30 transition-all cursor-pointer flex flex-col items-center justify-center leading-tight"
+                            >
+                              <span className="text-[11px] font-black tracking-wide uppercase">
+                                {orderType === "Limit" ? "Buy Limit" : "Buy / Long"}
+                              </span>
+                              <span className="text-xs font-mono font-extrabold mt-0.5 opacity-95">
+                                ${buyBtnPrice.toFixed(2)}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handlePlaceOrder("SELL")}
+                              className="py-2.5 px-3 rounded-xl bg-gradient-to-b from-rose-500 to-rose-600 hover:from-rose-400 hover:to-rose-500 active:scale-[0.99] text-white shadow-[0_8px_22px_rgba(244,63,94,0.3)] border border-rose-300/25 transition-all cursor-pointer flex flex-col items-center justify-center leading-tight"
+                            >
+                              <span className="text-[11px] font-black tracking-wide uppercase">
+                                {orderType === "Limit" ? "Sell Limit" : "Sell / Short"}
+                              </span>
+                              <span className="text-xs font-mono font-extrabold mt-0.5 opacity-95">
+                                ${sellBtnPrice.toFixed(2)}
+                              </span>
+                            </button>
+                          </div>
+                        );
+                      })()}
 
+                        </>
+                      );
+                    })()}                    </div>
+
+{(() => {
+                      const planName = String((user as any)?.plan || (user as any)?.account_plan || (user as any)?.tier || "standard").trim().toLowerCase();
+                      const isStandardOrPrime = !planName || planName === "standard" || planName === "prime" || planName.includes("standard") || planName.includes("prime");
+                      const sigBalance = Number(user?.trading_pool ?? 0);
+                      if (isStandardOrPrime && sigBalance < 50) return null;
+                      return (
                     <div className="pt-3 border-t border-white/[0.07] space-y-2.5">
                       <div className="grid grid-cols-3 gap-1.5 text-center">
                         <div className="rounded-lg bg-[#070A12] border border-white/[0.06] p-2">
@@ -2323,12 +2530,14 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                       </div>
                       <button
                         type="button"
-                        onClick={() => openFundWithPreset("500", "Signals Trading Pool")}
+                        onClick={() => setActiveTab("wallet")}
                         className="ufx-gold-btn w-full py-2.5 rounded-xl text-xs cursor-pointer"
                       >
                         ↓ Fund Signals Trading Pool
                       </button>
                     </div>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>

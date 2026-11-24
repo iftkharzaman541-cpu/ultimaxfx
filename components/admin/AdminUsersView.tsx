@@ -304,6 +304,74 @@ export default function AdminUsersView({
               </div>
             </div>
 
+            {/* User Referral Data (Admin Profile View) */}
+            {(() => {
+              const uCode = String(activeViewedUser.referral_code || "").trim();
+              const uName = String(activeViewedUser.username || "").trim().toLowerCase();
+              const directRefs = (data.users || []).filter((item: any) => {
+                const by = String(item.referred_by || "").trim().toLowerCase();
+                if (!by) return false;
+                return (uCode && by === uCode.toLowerCase()) || (uName && by === uName);
+              });
+              const refLink = uCode ? `https://ultimaxfx.com/register?ref=${encodeURIComponent(uCode)}` : "—";
+              return (
+                <div className="rounded-xl bg-[#07090F] border border-white/10 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-white">
+                      👥 Referral Data
+                    </h4>
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#F5A623]/15 text-[#F5A623] border border-[#F5A623]/30">
+                      {directRefs.length} Direct Referral{directRefs.length === 1 ? "" : "s"}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                    <div className="rounded-lg bg-[#0D121E] border border-white/[0.07] p-3">
+                      <p className="text-[10px] uppercase text-slate-400">Own Referral Code</p>
+                      <p className="font-mono font-bold text-[#F5A623] mt-0.5 break-all">
+                        {uCode || "—"}
+                      </p>
+                    </div>
+                    <div className="rounded-lg bg-[#0D121E] border border-white/[0.07] p-3">
+                      <p className="text-[10px] uppercase text-slate-400">Referred By (Sponsor)</p>
+                      <p className="font-semibold text-white mt-0.5 break-all">
+                        {activeViewedUser.referred_by || "Direct / None"}
+                      </p>
+                    </div>
+                    <div className="rounded-lg bg-[#0D121E] border border-white/[0.07] p-3">
+                      <p className="text-[10px] uppercase text-slate-400">Referral Share Link</p>
+                      <p className="font-mono text-[11px] text-slate-200 mt-0.5 break-all">
+                        {refLink}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                      Users Referred By This Account ({directRefs.length})
+                    </p>
+                    {directRefs.length === 0 ? (
+                      <p className="text-xs text-slate-500">No referred users under this account yet.</p>
+                    ) : (
+                      <div className="max-h-40 overflow-y-auto divide-y divide-white/[0.06] rounded-lg bg-[#0D121E] border border-white/[0.07]">
+                        {directRefs.map((r: any) => (
+                          <div key={r.id || r.username} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                            <div>
+                              <span className="font-bold text-white">{r.full_name || r.username}</span>{" "}
+                              <span className="text-slate-400 font-mono">@{r.username}</span>
+                            </div>
+                            <span className="font-mono text-emerald-400">
+                              Pool: ${Number(r.trading_pool || 0).toFixed(2)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
             <div className="rounded-xl bg-[#07090F] border border-[#F5A623]/30 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
