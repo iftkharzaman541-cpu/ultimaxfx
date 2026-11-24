@@ -66,10 +66,10 @@ const MARKET_DATA: Record<string, Array<{ pair: string; name: string; price: str
 const DEPOSIT_WALLET_BEP20 = "0x8A9F4c7129E0B3e5C4a9F881D740E392C7B5A120";
 const DEPOSIT_WALLET_TRC20 = "TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE";
 
-export default function DashboardShell({ initialTab = "dashboard" }: { initialTab?: TabId }) {
+export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<TabId>(initialTab);
-  useEffect(() => { setActiveTab(initialTab); }, [initialTab]);
+  const [activeTab, setActiveTab] = useState<TabId>(initialTab ?? ("signals" as TabId));
+  useEffect(() => { if (initialTab) setActiveTab(initialTab); }, [initialTab]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -104,6 +104,27 @@ export default function DashboardShell({ initialTab = "dashboard" }: { initialTa
   const [orderType, setOrderType] = useState<"Market" | "Limit">("Market");
   const [marginMode, setMarginMode] = useState<"Cross" | "Isolated">("Cross");
   const [leverage, setLeverage] = useState<number>(20);
+
+  const [levDropdownOpen, setLevDropdownOpen] = useState<boolean>(false);
+  const levDropdownRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!levDropdownOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (levDropdownRef.current && !levDropdownRef.current.contains(e.target as Node)) {
+        setLevDropdownOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLevDropdownOpen(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [levDropdownOpen]);
   const [orderAmount, setOrderAmount] = useState<string>("250");
   const [limitPrice, setLimitPrice] = useState<string>("");
   const [tpPrice, setTpPrice] = useState<string>("");
@@ -186,14 +207,14 @@ export default function DashboardShell({ initialTab = "dashboard" }: { initialTa
   }, [tradeStorageKey, openPositions, pendingOrders, tradeHistory, orderType, marginMode, leverage, orderAmount]);
 
 
-  // Persist user's selected timeframe across refreshes (localStorage + URL ?tf=)
+  // Persist user's selected timeframe in localStorage without mutating URL query string
   useEffect(() => {
     try {
       if (typeof window !== "undefined") {
         window.localStorage.setItem("ufx_signals_tf", signalTimeframe);
         const url = new URL(window.location.href);
-        if (url.searchParams.get("tf") !== signalTimeframe) {
-          url.searchParams.set("tf", signalTimeframe);
+        if (url.searchParams.has("tf")) {
+          url.searchParams.delete("tf");
           window.history.replaceState({}, "", url.toString());
         }
       }
@@ -615,6 +636,52 @@ export default function DashboardShell({ initialTab = "dashboard" }: { initialTa
     router.push("/signin");
   };
 
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [notifMenuOpen, setNotifMenuOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
+  const notifMenuRef = useRef<HTMLDivElement | null>(null);
+  const [notificationsList, setNotificationsList] = useState([
+    {
+      id: "ultimaxfx-promo-2026",
+      unread: true,
+      title: "🚀 🔥 ULTIMAXFX SPECIAL PROMOTIONAL OFFER IS HERE! 🔥 🚀",
+      body: `The wait is over! UltimaxFX Signal Trading is giving everyone an exciting opportunity to join our growing trading community through a special promotional offer running until 30TH NOVEMBER 2026. At UltimaxFX, we focus on live market trading across multiple financial markets, including: 📊 Forex ₿ Cryptocurrency 📈 Stocks 💎 Commodities Our platform promotes live signal trading, giving members access to trading signals designed to help them participate in different market opportunities. 🎁 SPECIAL PROMOTIONAL REWARDS For a limited period, new members can enjoy additional daily signal offers depending on their activation level: 💚 $50 ACTIVATION - 3 signals daily. - Extra signal offer for 3 days. 💙 $1,000 ACTIVATION - 3 signals daily. - Extra signal offer for 6 days.`,
+    },
+    {
+      id: "ultimaxfx-live-desk",
+      unread: true,
+      title: "⚡ Live Signal Execution & Instant Pool Ready",
+      body: "Your UltimaxFX trading pool, live signals feed, and instant USDT settlement options are active and ready.",
+    },
+  ]);
+
+  const unreadNotifCount = notificationsList.filter((n) => n.unread).length;
+
+  useEffect(() => {
+    if (!profileMenuOpen && !notifMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (profileMenuRef.current && !profileMenuRef.current.contains(target)) {
+        setProfileMenuOpen(false);
+      }
+      if (notifMenuRef.current && !notifMenuRef.current.contains(target)) {
+        setNotifMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setProfileMenuOpen(false);
+        setNotifMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [profileMenuOpen, notifMenuOpen]);
+
   const copyText = (txt: string, label: string) => {
     navigator.clipboard.writeText(txt);
     notify("success", `${label} copied to clipboard!`);
@@ -653,7 +720,90 @@ export default function DashboardShell({ initialTab = "dashboard" }: { initialTa
     return typeMatch && statusMatch;
   });
 
+  
+  const [liveSignalActive, setLiveSignalActive] = useState<boolean>(false);
+  const [ufxCustomTimes, setUfxCustomTimes] = useState<string[]>([]);
+  const [ufxSide, setUfxSide] = useState<"BUY" | "SELL">("BUY");
+  const [ufxTarget, setUfxTarget] = useState<number>(0);
+  const [ufxPushToken, setUfxPushToken] = useState<string>("");
+  const [ufxDismissedToken, setUfxDismissedToken] = useState<string>("");
+
+  useEffect(() => {
+    let alive = true;
+    const syncCtrl = async () => {
+      try {
+        let localTimes: string[] = [];
+        try {
+          const rawLocal = JSON.parse(window.localStorage.getItem("ufx_custom_pkt_signal_times") || "null");
+          if (Array.isArray(rawLocal)) {
+            localTimes = rawLocal.map((x: unknown) => String(x || "").trim()).filter(Boolean);
+          }
+        } catch {}
+
+        const res = await fetch("/api/admin/chart-controller", { cache: "no-store" });
+        if (!alive || !res.ok) {
+          if (alive && localTimes.length > 0) setUfxCustomTimes(localTimes);
+          return;
+        }
+        const payload = await res.json();
+        const ctrl = payload?.control || null;
+        let serverTimes: string[] = [];
+        if (ctrl?.signal_times_json) {
+          try {
+            const parsed = JSON.parse(ctrl.signal_times_json);
+            if (Array.isArray(parsed)) {
+              serverTimes = parsed.map((x: unknown) => String(x || "").trim()).filter(Boolean);
+            }
+          } catch {}
+        }
+        const mergedTimes = serverTimes.length > 0 ? serverTimes : localTimes;
+        if (alive) setUfxCustomTimes(mergedTimes);
+
+        const isLive = Boolean(ctrl?.signal_live || ctrl?.active);
+        const side: "BUY" | "SELL" = ctrl?.signal_side === "SELL" ? "SELL" : "BUY";
+        const tgt = Number(ctrl?.target_price || 0);
+        const token = String(ctrl?.started_at || ctrl?.updated_at || (isLive ? `${side}-${tgt}` : ""));
+
+        if (alive) {
+          setLiveSignalActive(isLive);
+          setUfxSide(side);
+          setUfxTarget(tgt);
+          if (isLive && token && token !== ufxPushToken) {
+            setUfxPushToken(token);
+            setUfxDismissedToken("");
+            const nKey = `ufx_sig_toast_${token}`;
+            try {
+              if (!window.localStorage.getItem(nKey)) {
+                window.localStorage.setItem(nKey, "1");
+                setNotificationsList((prev: any[]) => [
+                  {
+                    id: nKey,
+                    unread: true,
+                    title: `📡 ${side} Signal Active`,
+                    body: `XAU/USD ${side} trade signal live${tgt > 0 ? ` (Target ${tgt.toFixed(2)})` : ""}. Open Signals to trade.`,
+                  },
+                  ...(Array.isArray(prev) ? prev : []),
+                ]);
+              }
+            } catch {}
+          }
+          if (!isLive) {
+            setUfxPushToken("");
+          }
+        }
+      } catch {}
+    };
+    syncCtrl();
+    const timer = setInterval(syncCtrl, 2000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [ufxPushToken]);
+
   if (loading || !user) {
+  
+  
     return (
       <div className="min-h-screen bg-[#07090F] flex flex-col items-center justify-center text-white">
         <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#F5A623] to-[#C87D0A] flex items-center justify-center shadow-[0_0_35px_rgba(245,166,35,0.45)] animate-pulse mb-4">
@@ -773,19 +923,179 @@ export default function DashboardShell({ initialTab = "dashboard" }: { initialTa
               <span className="text-[#F5A623]">↓</span>
               <span>Start Trading</span>
             </button>
-            <button onClick={() => setWithdrawModal(true)} className="ufx-gold-btn px-3.5 md:px-4 py-2 rounded-xl text-xs md:text-sm flex items-center gap-1.5">
+            {activeTab === "dashboard" ? (
+              <button type="button" onClick={() => setActiveTab("wallet")} className="ufx-gold-btn px-3.5 md:px-4 py-2 rounded-xl text-xs md:text-sm flex items-center gap-1.5">
               <span>↑</span>
               <span>Withdraw</span>
             </button>
-            <button onClick={() => setActiveTab("support")} className="relative p-2.5 rounded-xl bg-[#111726] border border-white/10 hover:border-[#F5A623]/35 text-slate-300 hover:text-white transition-all">
+            ) : (
+              <button onClick={() => setWithdrawModal(true)} className="ufx-gold-btn px-3.5 md:px-4 py-2 rounded-xl text-xs md:text-sm flex items-center gap-1.5">
+              <span>↑</span>
+              <span>Withdraw</span>
+            </button>
+            )}
+            {activeTab === "dashboard" ? (
+              <div className="relative shrink-0" ref={notifMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    setNotifMenuOpen((v) => !v);
+                  }}
+                  aria-expanded={notifMenuOpen}
+                  className="relative p-2.5 rounded-xl bg-[#111726] border border-white/10 hover:border-[#F5A623]/40 text-slate-200 hover:text-white transition-all cursor-pointer"
+                >
+                  <span>🔔</span>
+                  {unreadNotifCount > 0 && (
+                    <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-[#F5A623] text-[#07090F] text-[10px] font-extrabold flex items-center justify-center">
+                      {unreadNotifCount > 9 ? "9+" : unreadNotifCount}
+                    </span>
+                  )}
+                </button>
+
+                <div
+                  className={`absolute right-0 mt-2.5 w-[340px] sm:w-[390px] rounded-2xl bg-[#111827]/95 backdrop-blur-xl border border-white/15 z-50 overflow-hidden transition-all duration-200 origin-top-right ${
+                    notifMenuOpen
+                      ? "opacity-100 scale-100 translate-y-0 pointer-events-auto"
+                      : "opacity-0 scale-95 -translate-y-1.5 pointer-events-none"
+                  }`}
+                >
+                  <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-[#162033]/90">
+                    <span className="text-sm font-extrabold text-white">
+                      Notifications ({notificationsList.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNotificationsList((prev) =>
+                          prev.map((item) => ({ ...item, unread: false }))
+                        )
+                      }
+                      className="text-xs font-bold text-[#F5A623] hover:text-[#fbbf24] transition-colors cursor-pointer"
+                    >
+                      ✓ Mark all read
+                    </button>
+                  </div>
+
+                  <div className="max-h-[380px] overflow-y-auto divide-y divide-white/10 [color-scheme:dark] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-slate-600/50 hover:[&::-webkit-scrollbar-thumb]:bg-slate-500/70">
+                    {notificationsList.map((item) => (
+                      <div
+                        key={item.id}
+                        onClick={() =>
+                          setNotificationsList((prev) =>
+                            prev.map((n) =>
+                              n.id === item.id ? { ...n, unread: false } : n
+                            )
+                          )
+                        }
+                        className="p-4 hover:bg-white/[0.04] transition-colors cursor-pointer flex items-start gap-3"
+                      >
+                        <span
+                          className={`mt-1.5 w-2.5 h-2.5 rounded-full shrink-0 ${
+                            item.unread ? "bg-[#F5A623]" : "bg-slate-600/40"
+                          }`}
+                        />
+                        <div className="space-y-2 min-w-0">
+                          <p className="text-sm font-extrabold text-white leading-snug">
+                            {item.title}
+                          </p>
+                          <p className="text-xs text-slate-300/90 leading-relaxed">
+                            {item.body}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <button onClick={() => setActiveTab("support")} className="relative p-2.5 rounded-xl bg-[#111726] border border-white/10 hover:border-[#F5A623]/35 text-slate-300 hover:text-white transition-all">
               <span>🔔</span>
               <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#F5A623] text-[#07090F] text-[10px] font-extrabold flex items-center justify-center">2</span>
             </button>
-            <button onClick={() => setActiveTab("profile")} className="flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-xl bg-[#111726] border border-[#F5A623]/25 hover:border-[#F5A623]/55 transition-all">
+            )}
+            {activeTab === "dashboard" ? (
+              <div className="relative shrink-0" ref={profileMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotifMenuOpen(false);
+                    setProfileMenuOpen((v) => !v);
+                  }}
+                  aria-expanded={profileMenuOpen}
+                  className="flex items-center gap-2.5 pl-1.5 pr-3.5 py-1.5 rounded-2xl bg-[#111827] hover:bg-[#172033] border border-white/15 hover:border-[#F5A623]/40 text-white transition-all duration-150 cursor-pointer"
+                >
+                  <span className="w-8 h-8 rounded-xl bg-[#F5A623] text-[#07090F] font-extrabold text-xs flex items-center justify-center shrink-0">
+                    {initials}
+                  </span>
+                  <span className="hidden sm:inline text-sm font-semibold text-white max-w-[160px] truncate">
+                    {user.username}
+                  </span>
+                  <span className={`text-xs text-slate-400 transition-transform duration-150 ${profileMenuOpen ? "rotate-180" : ""}`}>
+                    ▾
+                  </span>
+                </button>
+
+                <div
+                  className={`absolute right-0 mt-2.5 w-64 rounded-2xl bg-[#111827]/95 backdrop-blur-xl border border-white/15 py-2 z-50 transition-all duration-150 origin-top-right ${
+                    profileMenuOpen
+                      ? "opacity-100 scale-100 translate-y-0 pointer-events-auto"
+                      : "opacity-0 scale-95 -translate-y-1 pointer-events-none"
+                  }`}
+                >
+                  <div className="px-4 py-2.5 border-b border-white/10">
+                    <p className="text-sm font-bold text-white truncate">
+                      {user.username}
+                    </p>
+                    <p className="text-xs text-slate-400 truncate mt-0.5">
+                      {user.email}
+                    </p>
+                  </div>
+
+                  <div className="py-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        setActiveTab("profile");
+                      }}
+                      className="w-full text-left px-4 py-2.5 text-sm font-medium text-slate-100 hover:bg-white/[0.06] transition-colors cursor-pointer"
+                    >
+                      My Profile
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        setActiveTab("settings");
+                      }}
+                      className="w-full text-left px-4 py-2.5 text-sm font-medium text-slate-100 hover:bg-white/[0.06] transition-colors cursor-pointer"
+                    >
+                      Settings
+                    </button>
+                  </div>
+
+                  <div className="pt-1 border-t border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        handleLogout();
+                      }}
+                      className="w-full text-left px-4 py-2.5 text-sm font-semibold text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                    >
+                      Logout
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <button onClick={() => setActiveTab("profile")} className="flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-xl bg-[#111726] border border-[#F5A623]/25 hover:border-[#F5A623]/55 transition-all">
               <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#F5A623] to-[#C87D0A] text-[#07090F] font-extrabold text-xs flex items-center justify-center">{initials}</span>
               <span className="hidden sm:inline text-xs font-semibold text-slate-200 max-w-[110px] truncate">{user.username}</span>
               <span className="text-[10px] text-slate-400">▾</span>
             </button>
+            )}
           </div>
         </header>
 
@@ -855,13 +1165,125 @@ export default function DashboardShell({ initialTab = "dashboard" }: { initialTa
                   <h2 className="text-sm font-bold text-white uppercase tracking-wider"><span className="text-[#F5A623] mr-2">◉</span>Signals</h2>
                   <button onClick={() => setActiveTab("signals")} className="text-xs font-semibold text-[#F5A623] hover:underline">Open &gt;</button>
                 </div>
-                <div className="rounded-xl bg-[#090D16] border border-white/[0.06] p-4 flex items-center gap-3.5">
-                  <div className="w-10 h-10 rounded-full bg-[#F5A623]/10 border border-[#F5A623]/25 flex items-center justify-center text-[#F5A623]">📡</div>
-                  <div>
-                    <p className="text-sm font-semibold text-white">No signals available right now</p>
-                    <p className="text-xs text-slate-400">New signals are published throughout the day — check back soon.</p>
+            <div className="rounded-xl bg-[#090D16] border border-white/[0.08] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+              {(() => {
+                const rawBal = Number(((user as any)?.balance) ?? ((user as any)?.available_balance) ?? ((user as any)?.wallet_balance) ?? 0);
+                const hasFundedBalance = rawBal > 0;
+                const isPrimeUser = rawBal >= 1000;
+                const todayLabel = new Date().toLocaleDateString("en-US", { timeZone: "Asia/Karachi", month: "short", day: "2-digit", year: "numeric" });
+                const formatSig = (t: string) => {
+                  const m = String(t || "").trim().match(/^(\d{1,2}):(\d{2})$/);
+                  if (!m) return String(t || "").trim();
+                  let h = parseInt(m[1], 10);
+                  const min = m[2];
+                  const ampm = h >= 12 ? "PM" : "AM";
+                  h = h % 12;
+                  if (h === 0) h = 12;
+                  return `${h}:${min} ${ampm} PKT`;
+                };
+                const s1 = ufxCustomTimes[0] ? formatSig(ufxCustomTimes[0]) : "";
+                const s2 = ufxCustomTimes[1] ? formatSig(ufxCustomTimes[1]) : "";
+                const s3 = ufxCustomTimes[2] ? formatSig(ufxCustomTimes[2]) : "";
+                const visibleSignals = [
+                  s1 ? { label: "Signal 1", time: s1, primeOnly: false } : null,
+                  s2 ? { label: "Signal 2", time: s2, primeOnly: false } : null,
+                  s3 && isPrimeUser ? { label: "Signal 3 • Prime", time: s3, primeOnly: true } : null,
+                ].filter(Boolean) as Array<{ label: string; time: string; primeOnly: boolean }>;
+
+                if (liveSignalActive && ufxPushToken && ufxDismissedToken !== ufxPushToken) {
+                  return (
+                    <>
+                      <div className="flex items-center gap-3.5">
+                        <div className="w-10 h-10 rounded-full bg-[#F5A623]/15 border border-[#F5A623]/35 flex items-center justify-center text-[#F5A623] shrink-0">📡</div>
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className={`px-2.5 py-0.5 rounded-md text-xs font-extrabold ${ufxSide === "SELL" ? "bg-rose-500/20 text-rose-300 border border-rose-500/30" : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"}`}>
+                              {ufxSide} ENTRY
+                            </span>
+                            <span className="px-2.5 py-0.5 rounded-md bg-[#F5A623]/15 border border-[#F5A623]/35 text-[#F5A623] font-mono text-xs font-bold">
+                              {ufxTarget > 0 ? `Target $${ufxTarget.toFixed(2)}` : "Live Signal"}
+                            </span>
+                            <span className="text-[11px] font-mono text-slate-400">{todayLabel}</span>
+                          </div>
+                          <p className="text-xs text-slate-400">
+                            Active trade signal live — open {ufxSide} trade or wait for close / live market reset.
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab("signals")}
+                          className="px-3.5 py-2 rounded-xl bg-[#F5A623] hover:bg-[#fbbf24] text-[#07090F] font-extrabold text-xs cursor-pointer"
+                        >
+                          Open {ufxSide} Trade
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setUfxDismissedToken(ufxPushToken)}
+                          className="px-3 py-2 rounded-xl bg-[#121827] hover:bg-white/10 text-slate-300 border border-white/10 font-semibold text-xs cursor-pointer"
+                        >
+                          Close Entry
+                        </button>
+                      </div>
+                    </>
+                  );
+                }
+
+                return (
+                  <div className="w-full flex flex-col gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-full bg-[#F5A623]/15 border border-[#F5A623]/35 flex items-center justify-center text-[#F5A623] text-sm shrink-0">📡</div>
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-wider text-white">
+                            SIGNAL SCHEDULE
+                          </p>
+                          </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="px-2.5 py-1 rounded-lg bg-[#121827] border border-white/10 text-[11px] font-mono font-semibold text-slate-200">
+                          {todayLabel}
+                        </span>
+                        <span className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${isPrimeUser ? "bg-amber-500/15 border-amber-400/35 text-[#F5A623]" : "bg-sky-500/10 border-sky-400/25 text-sky-300"}`}>
+                          {isPrimeUser ? "PRIME ($1,000+)" : "STANDARD"}
+                        </span>
+                      </div>
+                    </div>
+
+                    {!hasFundedBalance ? (
+                      <div className="rounded-xl bg-[#121827]/70 border border-white/[0.06] px-4 py-3 flex items-center justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-semibold text-white">No signals available right now</p>
+                          <p className="text-xs text-slate-400">Your current balance is $0.00 — deposit funds to view scheduled signals.</p>
+                        </div>
+                      </div>
+                    ) : visibleSignals.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {visibleSignals.map((item, idx) => (
+                          <div
+                            key={`${item.label}-${idx}`}
+                            className="px-3.5 py-2 rounded-xl bg-[#121827] border border-[#F5A623]/35 flex items-center gap-2.5 shadow-sm"
+                          >
+                            <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                              {item.label}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-[#F5A623] text-[#07090F] font-mono font-extrabold text-xs">
+                              {item.time}
+                            </span>
+                          </div>
+                        ))}
+                        
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-400">
+                        No PKT signal times configured yet — set times in Admin Chart Controller.
+                      </p>
+                    )}
                   </div>
-                </div>
+                );
+              })()}
+            </div>
               </div>
 
               <div className="ufx-card rounded-2xl p-5 md:p-6 space-y-5">
@@ -1703,17 +2125,49 @@ export default function DashboardShell({ initialTab = "dashboard" }: { initialTa
                           <span>{marginMode}</span>
                           <span className="text-[10px] text-slate-400">⇄</span>
                         </button>
-                        <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#121827] border border-white/10 text-xs font-mono font-bold text-[#F5A623]">
-                          <span>Lev</span>
-                          <select
-                            value={leverage}
-                            onChange={(e) => setLeverage(Number(e.target.value))}
-                            className="bg-transparent text-right outline-none cursor-pointer"
+                        <div className="relative" ref={levDropdownRef}>
+                          <button
+                            type="button"
+                            onClick={() => setLevDropdownOpen((prev) => !prev)}
+                            aria-expanded={levDropdownOpen}
+                            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#121827] hover:bg-[#171F33] border border-white/10 hover:border-[#F5A623]/40 text-xs font-mono font-bold text-[#F5A623] transition-colors cursor-pointer"
                           >
-                            {[5, 10, 20, 50, 100].map((lv) => (
-                              <option key={lv} value={lv} className="bg-[#0B0F19] text-white">{lv}x</option>
-                            ))}
-                          </select>
+                            <span>Lev</span>
+                            <span className="flex items-center gap-1.5">
+                              <span>{leverage}x</span>
+                              <span className={`text-[10px] text-slate-300 transition-transform duration-150 ${levDropdownOpen ? "rotate-180" : ""}`}>
+                                ▾
+                              </span>
+                            </span>
+                          </button>
+
+                          {levDropdownOpen && (
+                            <div className="absolute right-0 left-0 mt-1.5 rounded-xl bg-[#0D1320] border border-white/15 py-1 z-50">
+                              {[5, 10, 20, 30, 50, 100].map((lv) => {
+                                const active = leverage === lv;
+                                return (
+                                  <button
+                                    key={lv}
+                                    type="button"
+                                    onClick={() => {
+                                      setLeverage(lv);
+                                      setLevDropdownOpen(false);
+                                    }}
+                                    className={`w-full px-3 py-1.5 text-right text-xs font-mono font-bold transition-colors cursor-pointer flex items-center justify-between ${
+                                      active
+                                        ? "bg-[#F5A623]/15 text-[#F5A623]"
+                                        : "text-slate-200 hover:bg-white/[0.06] hover:text-white"
+                                    }`}
+                                  >
+                                    <span className="text-[10px] text-slate-400 font-sans font-medium">
+                                      {active ? "Selected" : ""}
+                                    </span>
+                                    <span>{lv}x</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       </div>
 

@@ -567,7 +567,7 @@ export default function HomePage() {
                     Standard
                   </span>
                   <span className="mt-1 text-base font-extrabold text-white">
-                    $500 – $999
+                    $50 – $999
                   </span>
                   <span className="mt-1 text-2xl font-black text-[#F5A623]">
                     2+

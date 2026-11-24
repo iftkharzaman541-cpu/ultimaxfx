@@ -1,8 +1,6 @@
 "use client";
-
 import React, { useEffect, useState } from "react";
 import { AdminPayload } from "./types";
-
 export default function AdminChartControllerView({
   notify,
 }: {
@@ -10,6 +8,17 @@ export default function AdminChartControllerView({
   refresh: () => Promise<void>;
   notify: (type: "ok" | "err", msg: string) => void;
 }) {
+  const [ufxSide, setUfxSide] = useState<"BUY" | "SELL">("BUY");
+  useEffect(() => {
+    fetch("/api/admin/chart-controller", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.control?.signal_side === "SELL" || d?.control?.signal_side === "BUY") {
+          setUfxSide(d.control.signal_side);
+        }
+      })
+      .catch(() => {});
+  }, []);
   const [liveSpot, setLiveSpot] = useState(2748.5);
   const [chartPrice, setChartPrice] = useState(2748.5);
   const [targetPrice, setTargetPrice] = useState("2765.00");
@@ -17,7 +26,6 @@ export default function AdminChartControllerView({
   const [returnMode, setReturnMode] = useState<"return_smooth" | "hold">("return_smooth");
   const [ctrlState, setCtrlState] = useState<any>(null);
   const [busy, setBusy] = useState(false);
-
   const poll = async () => {
     try {
       const r = await fetch("/api/market/gold", { cache: "no-store" });
@@ -28,13 +36,11 @@ export default function AdminChartControllerView({
       setCtrlState(j.control || null);
     } catch {}
   };
-
   useEffect(() => {
     poll();
     const id = setInterval(poll, 1000);
     return () => clearInterval(id);
   }, []);
-
   const startMove = async () => {
     setBusy(true);
     try {
@@ -46,9 +52,10 @@ export default function AdminChartControllerView({
           targetPrice: Number(targetPrice),
           startPrice: chartPrice,
           durationSec: Number(durationSec),
-          returnMode,
-        }),
-      });
+                        returnMode,
+            signalSide: ufxSide,
+          }),
+        });
       const j = await r.json();
       if (!r.ok) notify("err", j.error || "Failed");
       else {
@@ -59,14 +66,13 @@ export default function AdminChartControllerView({
       setBusy(false);
     }
   };
-
   const stopMove = async () => {
     setBusy(true);
     try {
       const r = await fetch("/api/admin/chart-controller", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "stop", currentPrice: chartPrice, releaseSec: 45 }),
+        body: JSON.stringify({ action: "stop", currentPrice: chartPrice, releaseSec: 45 , signalSide: ufxSide}),
       });
       const j = await r.json();
       if (!r.ok) notify("err", j.error || "Failed");
@@ -78,7 +84,6 @@ export default function AdminChartControllerView({
       setBusy(false);
     }
   };
-
   return (
     <div className="space-y-5">
       <div className="rounded-2xl bg-[#0D121E] border border-[#F5A623]/25 p-5 flex flex-wrap items-center justify-between gap-4">
@@ -100,7 +105,6 @@ export default function AdminChartControllerView({
           </div>
         </div>
       </div>
-
       <div className="rounded-2xl bg-[#0D121E] border border-[#F5A623]/20 p-6 space-y-5">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
           <div>
@@ -138,7 +142,6 @@ export default function AdminChartControllerView({
             </select>
           </div>
         </div>
-
         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/10">
           <div className="text-xs font-mono text-slate-300">
             {ctrlState?.active ? (
@@ -149,7 +152,6 @@ export default function AdminChartControllerView({
               <span className="text-slate-400">Idle — Chart is synced 1:1 with live Gold Spot market.</span>
             )}
           </div>
-
           <div className="flex items-center gap-2.5">
             <button
               type="button"
@@ -166,7 +168,28 @@ export default function AdminChartControllerView({
               className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#F5A623] to-[#D9820B] text-[#07090F] font-extrabold text-xs cursor-pointer"
             >
               {busy ? "Starting..." : "Start Smooth Target Move"}
-            </button>
+          </button>
+      <div id="ufx_target_signal_side" className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#090D16] border border-white/10 px-4 py-3 mb-3">
+        <span className="text-xs font-semibold text-slate-300">
+          Signal Trade Direction (Pushes to eligible users & triggers notification on Start):
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setUfxSide("BUY")}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${ufxSide === "BUY" ? "bg-emerald-500 text-[#07090F]" : "bg-[#121827] text-slate-300 border border-white/10"}`}
+          >
+            BUY
+          </button>
+          <button
+            type="button"
+            onClick={() => setUfxSide("SELL")}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${ufxSide === "SELL" ? "bg-rose-500 text-white" : "bg-[#121827] text-slate-300 border border-white/10"}`}
+          >
+            SELL
+          </button>
+        </div>
+      </div>
           </div>
         </div>
       </div>
