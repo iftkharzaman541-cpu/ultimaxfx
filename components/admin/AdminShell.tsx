@@ -21,6 +21,7 @@ const SIDEBAR_LINKS: Array<{
   { id: "verifications", label: "Verifications & KYC", href: "/admin/verifications", icon: "🛡" },
   { id: "referrals", label: "Referrals", href: "/admin/referrals", icon: "🔗" },
   { id: "withdrawals", label: "Withdrawals", href: "/admin/withdrawals", icon: "↑" },
+  { id: "chart-controller", label: "Chart Controller", href: "/admin/chart-controller", icon: "📈" },
 ];
 
 export default function AdminShell({

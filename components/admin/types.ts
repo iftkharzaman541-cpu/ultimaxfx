@@ -4,7 +4,7 @@ export type AdminPageId =
   | "deposits"
   | "verifications"
   | "referrals"
-  | "withdrawals";
+  | "withdrawals" | "chart-controller";
 
 export interface AdminUser {
   id: number;
