@@ -21,7 +21,10 @@ export async function GET() {
         COALESCE(kyc_status, 'Unverified') AS kyc_status,
         COALESCE(kyc_doc_type, '') AS kyc_doc_type,
         COALESCE(kyc_doc_number, '') AS kyc_doc_number,
+        COALESCE(kyc_front_image, '') AS kyc_front_image,
+        COALESCE(kyc_back_image, '') AS kyc_back_image,
         COALESCE(withdrawal_wallet, '') AS withdrawal_wallet,
+        COALESCE(withdrawal_wallet_label, '') AS withdrawal_wallet_label,
         COALESCE(ultimax_ai_enabled, false) AS ultimax_ai_enabled,
         COALESCE(is_blocked, false) AS is_blocked,
         created_at
@@ -46,6 +49,22 @@ export async function GET() {
       LIMIT 300
     `);
 
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS ufx_user_logs (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        action_type VARCHAR(60) NOT NULL,
+        details TEXT NOT NULL,
+        actor VARCHAR(40) DEFAULT 'User',
+        created_at TIMESTAMP DEFAULT NOW()
+      )
+    `);
+    const logsRes = await pool.query(`
+      SELECT id, user_id, action_type, details, actor, created_at
+      FROM ufx_user_logs
+      ORDER BY id DESC
+      LIMIT 1000
+    `);
     const users = usersRes.rows;
     const transactions = txRes.rows;
 
@@ -75,6 +94,7 @@ export async function GET() {
       },
       users,
       transactions,
+      userLogs: logsRes.rows,
     });
   } catch (err: any) {
     return NextResponse.json(

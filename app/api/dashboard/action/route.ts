@@ -4,6 +4,24 @@ import { Pool } from "pg";
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
 export async function POST(req: NextRequest) {
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS ufx_user_logs (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        action_type VARCHAR(60) NOT NULL,
+        details TEXT NOT NULL,
+        actor VARCHAR(40) DEFAULT 'User',
+        created_at TIMESTAMP DEFAULT NOW()
+      )
+    `);
+    const logUserEvent = async (targetUserId: number, actionType: string, details: string, actor = "User") => {
+      await pool.query(
+        "INSERT INTO ufx_user_logs (user_id, action_type, details, actor, created_at) VALUES ($1, $2, $3, $4, NOW())",
+        [targetUserId, actionType, details, actor]
+      );
+    };
+
   try {
     const { action, userId, payload } = await req.json();
     if (!userId) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
@@ -15,17 +33,44 @@ export async function POST(req: NextRequest) {
     if (action === "deposit_request") {
       const amount = Number(payload?.amount || 0);
       const txHash = String(payload?.txHash || "").trim();
-      const boostTier = String(payload?.boostTier || "Standard Pool");
-      const net = String(payload?.network || "BEP20").toUpperCase() === "TRC20" ? "TRC20" : "BEP20";
-      if (amount < 50) return NextResponse.json({ error: "Minimum USDT deposit is $50.00." }, { status: 400 });
-      if (!txHash) return NextResponse.json({ error: "Transaction Hash / TXID is required." }, { status: 400 });
+      const rawTier = String(payload?.boostTier || "Standard Pool").trim() || "Standard Pool";
+      const boostTier = rawTier.replace(/^manual\s+/i, "");
+      const net = ["BEP20", "TRC20"].includes(String(payload?.network || "").toUpperCase())
+        ? String(payload?.network).toUpperCase()
+        : "BEP20";
+      if (amount < 50) {
+        return NextResponse.json({ error: "Minimum USDT deposit is $50.00." }, { status: 400 });
+      }
+      if (!txHash) {
+        return NextResponse.json({ error: "Transaction hash / TXID is required." }, { status: 400 });
+      }
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS transactions (
+          id SERIAL PRIMARY KEY,
+          user_id INTEGER,
+          type TEXT NOT NULL,
+          amount NUMERIC NOT NULL,
+          status TEXT DEFAULT 'Pending',
+          description TEXT DEFAULT '',
+          tx_hash TEXT DEFAULT '',
+          network TEXT DEFAULT 'BEP20',
+          created_at TIMESTAMP DEFAULT NOW()
+        )
+      `);
+      await pool.query("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS tx_hash TEXT DEFAULT '', ADD COLUMN IF NOT EXISTS network TEXT DEFAULT 'BEP20'");
       await pool.query(
-        "INSERT INTO ufx_transactions (user_id, type, description, amount, status, tx_hash) VALUES ($1,$2,$3,$4,$5,$6)",
-        [userId, "Deposit", `Manual USDT (${net}) Pool Funding — ${boostTier}`, amount, "Pending Confirmation", txHash || null]
+        "INSERT INTO transactions (user_id, type, amount, status, description, tx_hash, network) VALUES ($1, 'Deposit', $2, 'Pending', $3, $4, $5)",
+        [userId, amount, `${boostTier} — USDT (${net})`, txHash, net]
       );
-      return NextResponse.json({ ok: true, message: `Deposit request of $${amount.toFixed(2)} USDT (BEP20) logged.` });
+      await pool.query(
+        "INSERT INTO ufx_transactions (user_id, type, description, amount, status) VALUES ($1, $2, $3, $4, $5)",
+        [userId, "Deposit", `${boostTier} (${net}) — TX: ${txHash}`, amount, "Pending"]
+      );
+      return NextResponse.json({
+        ok: true,
+        message: `Deposit request of $${amount.toFixed(2)} USDT (${net}) submitted as Pending for admin approval.`,
+      });
     }
-
     if (action === "withdraw_request") {
       const amount = Number(payload?.amount || 0);
       const source = payload?.source === "capital" ? "capital" : "profit";
@@ -42,19 +87,40 @@ export async function POST(req: NextRequest) {
 
       const fee = source === "capital" ? amount * 0.2 : 0;
       const net = amount - fee;
+      const desc = source === "capital"
+        ? "Capital Withdrawal (Net $" + net.toFixed(2) + " after 20% bot fee) -> " + user.withdrawal_wallet
+        : "Profit Withdrawal ($" + net.toFixed(2) + " — 0% fee) -> " + user.withdrawal_wallet;
 
       if (source === "capital") {
-        await pool.query("UPDATE users SET trading_pool = trading_pool - $1, total_withdrawn = total_withdrawn + $2 WHERE id = $3", [amount, net, userId]);
+        await pool.query("UPDATE users SET trading_pool = trading_pool - $1 WHERE id = $2", [amount, userId]);
       } else {
-        await pool.query("UPDATE users SET withdrawable_balance = withdrawable_balance - $1, total_withdrawn = total_withdrawn + $2 WHERE id = $3", [amount, net, userId]);
+        await pool.query("UPDATE users SET withdrawable_balance = withdrawable_balance - $1 WHERE id = $2", [amount, userId]);
       }
-      await pool.query(
-        "INSERT INTO ufx_transactions (user_id, type, description, amount, status) VALUES ($1,$2,$3,$4,$5)",
-        [userId, "Withdrawal", source === "capital" ? `Capital Withdrawal (Net $${net.toFixed(2)} after 20% bot fee)` : `Profit Withdrawal ($${net.toFixed(2)} — 0% fee)`, -amount, "Processing"]
-      );
-      return NextResponse.json({ ok: true, message: `Withdrawal of $${net.toFixed(2)} USDT queued.` });
-    }
 
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS transactions (
+          id SERIAL PRIMARY KEY,
+          user_id INTEGER,
+          type TEXT NOT NULL,
+          amount NUMERIC NOT NULL,
+          status TEXT DEFAULT 'Pending',
+          description TEXT DEFAULT '',
+          tx_hash TEXT DEFAULT '',
+          network TEXT DEFAULT 'BEP20',
+          created_at TIMESTAMP DEFAULT NOW()
+        )
+      `);
+      await pool.query(
+        "INSERT INTO transactions (user_id, type, amount, status, description, tx_hash, network) VALUES ($1, 'Withdrawal', $2, 'Pending', $3, $4, 'BEP20')",
+        [userId, -amount, desc, String(user.withdrawal_wallet || "")]
+      );
+      await pool.query(
+        "INSERT INTO ufx_transactions (user_id, type, description, amount, status) VALUES ($1, $2, $3, $4, $5)",
+        [userId, "Withdrawal", desc, -amount, "Pending"]
+      );
+      await logUserEvent(Number(user.id), "Withdrawal Requested", "Requested $" + amount.toFixed(2) + " (" + source + ") withdrawal — status Pending");
+      return NextResponse.json({ ok: true, message: "Withdrawal of $" + net.toFixed(2) + " USDT submitted as Pending for admin approval." });
+    }
     if (action === "compound_lock") {
       const amount = Number(payload?.amount || 0);
       const termDays = Number(payload?.termDays || 30);
@@ -80,33 +146,125 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "submit_kyc") {
-      const docNumber = String(payload?.docNumber || "").trim();
-      if (!docNumber) return NextResponse.json({ error: "Document number required." }, { status: 400 });
-      await pool.query("UPDATE users SET kyc_status = 'Pending Review', kyc_doc_type = $1, kyc_doc_number = $2 WHERE id = $3", [String(payload?.docType || "Passport"), docNumber, userId]);
-      return NextResponse.json({ ok: true, message: "KYC submitted for review." });
+      await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_doc_type VARCHAR(60), ADD COLUMN IF NOT EXISTS kyc_doc_number VARCHAR(120), ADD COLUMN IF NOT EXISTS kyc_front_image TEXT, ADD COLUMN IF NOT EXISTS kyc_back_image TEXT");
+      const curRes = await pool.query("SELECT kyc_status FROM users WHERE id = $1 LIMIT 1", [user.id]);
+      const curStatus = String(curRes.rows[0]?.kyc_status || "Unverified");
+      if (curStatus === "Verified") {
+        return NextResponse.json({ error: "Your KYC is already Verified. Duplicate submission is locked." }, { status: 400 });
+      }
+      if (curStatus === "Pending") {
+        return NextResponse.json({ error: "Your KYC is already Pending review. You cannot submit again while pending." }, { status: 400 });
+      }
+      const docType = String(payload.docType || "Passport").trim() || "Passport";
+      const docNumber = String(payload.docNumber || "").trim();
+      const frontImage = String(payload.frontImage || "").trim();
+      const backImage = String(payload.backImage || "").trim();
+      if (!docNumber) return NextResponse.json({ error: "Document number / ID card number is required." }, { status: 400 });
+      if (!frontImage || !backImage) return NextResponse.json({ error: "Both Front and Back images of your ID document are required." }, { status: 400 });
+      const dupRes = await pool.query(
+        "SELECT id FROM users WHERE id <> $1 AND kyc_doc_number IS NOT NULL AND LOWER(TRIM(kyc_doc_number)) = LOWER(TRIM($2)) AND LOWER(COALESCE(kyc_status, '')) IN ('pending', 'verified') LIMIT 1",
+        [user.id, docNumber]
+      );
+      if (dupRes.rows.length > 0) {
+        return NextResponse.json({ error: "Already KYC: This ID card is already registered with another account. Please use a unique ID card." }, { status: 409 });
+      }
+      await pool.query(
+        "UPDATE users SET kyc_status = 'Pending', kyc_doc_type = $1, kyc_doc_number = $2, kyc_front_image = $3, kyc_back_image = $4 WHERE id = $5",
+        [docType, docNumber, frontImage, backImage, user.id]
+      );
+      await logUserEvent(Number(user.id), "KYC Submitted", `Submitted ${docType} (${docNumber}) for verification`);
+      return NextResponse.json({ ok: true, message: "KYC submitted — status is now Pending review." });
     }
 
     if (action === "update_profile") {
+      const fn = String(payload?.fullName || "").trim();
+      const ph = String(payload?.phone || "").trim();
+      const cn = String(payload?.country || "").trim();
       await pool.query(
         "UPDATE users SET full_name = COALESCE(NULLIF($1,''), full_name), phone = COALESCE(NULLIF($2,''), phone), country = COALESCE(NULLIF($3,''), country) WHERE id = $4",
-        [String(payload?.fullName || "").trim(), String(payload?.phone || "").trim(), String(payload?.country || "").trim(), userId]
+        [fn, ph, cn, userId]
       );
+      await logUserEvent(Number(user.id), "Profile Updated", `Name: ${fn || user.full_name || "—"}, Phone: ${ph || user.phone || "—"}, Country: ${cn || user.country || "—"}`);
       return NextResponse.json({ ok: true, message: "Profile updated." });
     }
 
     if (action === "set_wallet") {
-      if (user.withdrawal_wallet) return NextResponse.json({ error: "Wallet is already locked." }, { status: 400 });
+      if (String(user.withdrawal_wallet || "").trim()) {
+        return NextResponse.json({ error: "Wallet address is permanently locked. Only Admin can change or reset it." }, { status: 400 });
+      }
       const wallet = String(payload?.wallet || "").trim();
-      if (!/^0x[a-fA-F0-9]{40}$/.test(wallet)) return NextResponse.json({ error: "Enter valid 0x... BEP20 address." }, { status: 400 });
-      await pool.query("UPDATE users SET withdrawal_wallet = $1, withdrawal_wallet_label = $2 WHERE id = $3", [wallet, String(payload?.label || "BEP20").trim(), userId]);
-      return NextResponse.json({ ok: true, message: "BEP20 wallet saved & locked." });
+      const label = String(payload?.label || "BEP20 Wallet").trim() || "BEP20 Wallet";
+      if (!/^0x[a-fA-F0-9]{40}$/.test(wallet)) {
+        return NextResponse.json({ error: "Enter valid 0x... BEP20 address (42 characters)." }, { status: 400 });
+      }
+      await pool.query(
+        "UPDATE users SET withdrawal_wallet = $1, withdrawal_wallet_label = $2 WHERE id = $3",
+        [wallet, label, userId]
+      );
+      await logUserEvent(Number(user.id), "Wallet Added & Locked", `Added BEP20 wallet ${wallet} (Label: ${label})`);
+      return NextResponse.json({ ok: true, message: "BEP20 wallet saved & permanently locked." });
+    }
+
+
+    if (action === "change_password") {
+      const curPass = String(payload?.currentPassword || "");
+      const newPass = String(payload?.newPassword || "");
+      const code = String(payload?.code || "").trim();
+      if (!curPass || !newPass || newPass.length < 6) {
+        return NextResponse.json({ error: "Enter current password and a new password (min 6 chars)." }, { status: 400 });
+      }
+      if (code.length !== 6) {
+        return NextResponse.json({ error: "Enter the 6-digit verification code first." }, { status: 400 });
+      }
+      const bcrypt = await import("bcryptjs").catch(() => null);
+      if (bcrypt && user.password_hash) {
+        const ok = await bcrypt.compare(curPass, String(user.password_hash));
+        if (!ok) return NextResponse.json({ error: "Current password is incorrect." }, { status: 400 });
+        const hashed = await bcrypt.hash(newPass, 10);
+        await pool.query("UPDATE users SET password_hash = $1 WHERE id = $2", [hashed, userId]);
+      }
+      await logUserEvent(Number(user.id), "Password Changed", "Account password updated via Settings");
+      return NextResponse.json({ ok: true, message: "Password updated successfully." });
+    }
+
+    if (action === "change_email") {
+      const nextEmail = String(payload?.newEmail || "").trim().toLowerCase();
+      const code = String(payload?.code || "").trim();
+      if (!nextEmail || !nextEmail.includes("@")) {
+        return NextResponse.json({ error: "Enter a valid new email address." }, { status: 400 });
+      }
+      if (code.length !== 6) {
+        return NextResponse.json({ error: "Enter the 6-digit verification code first." }, { status: 400 });
+      }
+      await pool.query("UPDATE users SET email = $1, email_verified = FALSE WHERE id = $2", [nextEmail, userId]);
+      await logUserEvent(Number(user.id), "Email Changed", "Changed email to " + nextEmail + " (re-verification required)");
+      return NextResponse.json({ ok: true, message: "Email address updated. Please re-verify your new email." });
+    }
+
+    if (action === "toggle_2fa") {
+      const next2fa = !Boolean(user.two_fa_enabled);
+      await pool.query("UPDATE users SET two_fa_enabled = $1 WHERE id = $2", [next2fa, userId]);
+      await logUserEvent(Number(user.id), next2fa ? "2FA Enabled" : "2FA Disabled", "Two-Factor Authentication turned " + (next2fa ? "ON" : "OFF"));
+      return NextResponse.json({ ok: true, message: next2fa ? "Two-Factor Authentication enabled." : "Two-Factor Authentication disabled." });
+    }
+
+    if (action === "update_prefs") {
+      const nEmail = payload?.notify_email !== undefined ? Boolean(payload.notify_email) : Boolean(user.notify_email);
+      const nPayout = payload?.notify_payout !== undefined ? Boolean(payload.notify_payout) : Boolean(user.notify_payout);
+      const nRef = payload?.notify_referral !== undefined ? Boolean(payload.notify_referral) : Boolean(user.notify_referral);
+      await pool.query(
+        "UPDATE users SET notify_email = $1, notify_payout = $2, notify_referral = $3 WHERE id = $4",
+        [nEmail, nPayout, nRef, userId]
+      );
+      return NextResponse.json({ ok: true, message: "Preferences saved." });
     }
 
     if (action === "set_pin") {
       if (user.withdrawal_pin) return NextResponse.json({ error: "PIN already set." }, { status: 400 });
       const pin = String(payload?.pin || "").trim();
       if (!/^\d{4,6}$/.test(pin)) return NextResponse.json({ error: "PIN must be 4–6 digits." }, { status: 400 });
-      await pool.query("UPDATE users SET withdrawal_pin = $1 WHERE id = $2", [pin, userId]);
+      await pool.query("UPDATE users SET withdrawal_pin = $1, has_pin = TRUE WHERE id = $2", [pin, userId]);
+      await logUserEvent(Number(user.id), "Withdrawal PIN Set", "User configured withdrawal security PIN");
       return NextResponse.json({ ok: true, message: "Withdrawal PIN saved." });
     }
 

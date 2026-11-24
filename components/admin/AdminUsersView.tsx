@@ -15,6 +15,9 @@ export default function AdminUsersView({
   const [search, setSearch] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [editing, setEditing] = useState<AdminUser | null>(null);
+  const [viewing, setViewing] = useState<any | null>(null);
+  const [adminWalletInput, setAdminWalletInput] = useState("");
+  const [adminWalletLabelInput, setAdminWalletLabelInput] = useState("");
   const [poolVal, setPoolVal] = useState("0");
   const [wdVal, setWdVal] = useState("0");
   const [bonusVal, setBonusVal] = useState("0");
@@ -27,6 +30,12 @@ export default function AdminUsersView({
       String(u.email || "").toLowerCase().includes(q) ||
       String(u.referral_code || "").toLowerCase().includes(q)
   );
+
+  const openView = (u: any) => {
+    setViewing(u);
+    setAdminWalletInput(String(u.withdrawal_wallet || ""));
+    setAdminWalletLabelInput(String(u.withdrawal_wallet_label || ""));
+  };
 
   const openEdit = (u: AdminUser) => {
     setEditing(u);
@@ -61,6 +70,42 @@ export default function AdminUsersView({
     }
   };
 
+  const handleAdminWallet = async (walletAction: "set_wallet" | "reset_wallet") => {
+    if (!viewing) return;
+    setBusyId(`wallet-${viewing.id}`);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: viewing.id,
+          walletAction,
+          withdrawalWallet: adminWalletInput.trim(),
+          withdrawalWalletLabel: adminWalletLabelInput.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) notify("err", json.error || "Wallet update failed");
+      else {
+        notify("ok", json.message || "Wallet updated.");
+        if (walletAction === "reset_wallet") {
+          setAdminWalletInput("");
+          setAdminWalletLabelInput("");
+          setViewing({ ...viewing, withdrawal_wallet: "", withdrawal_wallet_label: "" });
+        } else {
+          setViewing({
+            ...viewing,
+            withdrawal_wallet: adminWalletInput.trim(),
+            withdrawal_wallet_label: adminWalletLabelInput.trim() || "BEP20 Wallet",
+          });
+        }
+        await refresh();
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const toggleBlock = async (u: AdminUser) => {
     setBusyId(`blk-${u.id}`);
     try {
@@ -80,12 +125,56 @@ export default function AdminUsersView({
     }
   };
 
+  const formatDateTime = (dt: any) => {
+    if (!dt) return "—";
+    try {
+      return new Date(dt).toLocaleString("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: true,
+      });
+    } catch {
+      return String(dt);
+    }
+  };
+
+  const activeViewedUser = viewing
+    ? data.users.find((u: any) => u.id === viewing.id) || viewing
+    : null;
+
+  const viewedLogs = activeViewedUser
+    ? [
+        ...((data as any).userLogs || [])
+          .filter((l: any) => Number(l.user_id) === Number(activeViewedUser.id))
+          .map((l: any) => ({
+            id: `log-${l.id}`,
+            title: l.action_type,
+            details: l.details,
+            actor: l.actor || "User",
+            created_at: l.created_at,
+          })),
+        ...(data.transactions || [])
+          .filter((t: any) => Number(t.user_id) === Number(activeViewedUser.id))
+          .map((t: any) => ({
+            id: `tx-${t.id}`,
+            title: `${t.type} (${t.status})`,
+            details: `$${Math.abs(Number(t.amount || 0)).toFixed(2)} — ${t.description || t.tx_hash || ""}`,
+            actor: "Transaction",
+            created_at: t.created_at,
+          })),
+      ].sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime())
+    : [];
+
   return (
     <div className="rounded-2xl bg-[#0D121E] border border-[#F5A623]/20 p-5 space-y-4 overflow-x-auto">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-extrabold text-white">Users Data</h2>
-          <p className="text-xs text-slate-400">Manage user profiles, balances, and account status.</p>
+          <p className="text-xs text-slate-400">View full user profile, wallet history with date/time, and manage user wallets.</p>
         </div>
         <input
           value={search}
@@ -102,7 +191,7 @@ export default function AdminUsersView({
             <th className="py-3 pr-3">User</th>
             <th className="py-3 pr-3">Trading Pool</th>
             <th className="py-3 pr-3">Withdrawable</th>
-            <th className="py-3 pr-3">Bonuses</th>
+            <th className="py-3 pr-3">Wallet Status</th>
             <th className="py-3 pr-3">Status</th>
             <th className="py-3 text-right">Actions</th>
           </tr>
@@ -115,7 +204,7 @@ export default function AdminUsersView({
               </td>
             </tr>
           ) : (
-            filtered.map((u) => (
+            filtered.map((u: any) => (
               <tr key={u.id}>
                 <td className="py-3.5 pr-3 font-mono text-slate-400">#{u.id}</td>
                 <td className="py-3.5 pr-3">
@@ -128,8 +217,14 @@ export default function AdminUsersView({
                 <td className="py-3.5 pr-3 font-mono font-bold text-emerald-400">
                   ${Number(u.withdrawable_balance || 0).toFixed(2)}
                 </td>
-                <td className="py-3.5 pr-3 font-mono text-amber-300">
-                  ${Number(u.bonuses || 0).toFixed(2)}
+                <td className="py-3.5 pr-3 font-mono text-[11px]">
+                  {u.withdrawal_wallet ? (
+                    <span className="text-emerald-300" title={u.withdrawal_wallet}>
+                      🔒 {String(u.withdrawal_wallet).slice(0, 8)}...{String(u.withdrawal_wallet).slice(-6)}
+                    </span>
+                  ) : (
+                    <span className="text-slate-500">Not set</span>
+                  )}
                 </td>
                 <td className="py-3.5 pr-3">
                   <span
@@ -144,15 +239,21 @@ export default function AdminUsersView({
                 </td>
                 <td className="py-3.5 text-right space-x-2 whitespace-nowrap">
                   <button
+                    onClick={() => openView(u)}
+                    className="px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-300 font-bold text-[11px] cursor-pointer"
+                  >
+                    View
+                  </button>
+                  <button
                     onClick={() => openEdit(u)}
-                    className="px-3 py-1.5 rounded-lg bg-[#F5A623]/15 border border-[#F5A623]/40 text-[#F5A623] font-bold text-[11px]"
+                    className="px-3 py-1.5 rounded-lg bg-[#F5A623]/15 border border-[#F5A623]/40 text-[#F5A623] font-bold text-[11px] cursor-pointer"
                   >
                     Edit
                   </button>
                   <button
                     disabled={busyId === `blk-${u.id}`}
                     onClick={() => toggleBlock(u)}
-                    className="px-3 py-1.5 rounded-lg bg-white/5 border border-white/15 text-slate-200 font-semibold text-[11px]"
+                    className="px-3 py-1.5 rounded-lg bg-white/5 border border-white/15 text-slate-200 font-semibold text-[11px] cursor-pointer"
                   >
                     {u.is_blocked ? "Unblock" : "Block"}
                   </button>
@@ -162,6 +263,126 @@ export default function AdminUsersView({
           )}
         </tbody>
       </table>
+
+      {activeViewedUser && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setViewing(null)}>
+          <div className="rounded-2xl bg-[#0D121E] border border-[#F5A623]/40 max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-3.5">
+              <div>
+                <h3 className="text-base font-extrabold text-white">User Complete Profile &amp; History — #{activeViewedUser.id} ({activeViewedUser.username})</h3>
+                <p className="text-xs text-slate-400 mt-0.5">Joined: {formatDateTime(activeViewedUser.created_at)}</p>
+              </div>
+              <button onClick={() => setViewing(null)} className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 text-xs">✕</button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+              <div className="rounded-xl bg-[#07090F] border border-white/10 p-3">
+                <p className="text-[10px] uppercase text-slate-400">Full Name / Username</p>
+                <p className="font-bold text-white mt-0.5">{activeViewedUser.full_name || "—"} (@{activeViewedUser.username})</p>
+              </div>
+              <div className="rounded-xl bg-[#07090F] border border-white/10 p-3">
+                <p className="text-[10px] uppercase text-slate-400">Email &amp; Phone</p>
+                <p className="font-bold text-white mt-0.5 break-all">{activeViewedUser.email}</p>
+                <p className="text-[11px] text-slate-400">{activeViewedUser.phone || "No phone"} • {activeViewedUser.country || "—"}</p>
+              </div>
+              <div className="rounded-xl bg-[#07090F] border border-white/10 p-3">
+                <p className="text-[10px] uppercase text-slate-400">Verification &amp; Referral</p>
+                <p className="font-bold text-white mt-0.5">KYC: <span className="text-[#F5A623]">{activeViewedUser.kyc_status}</span> • Email: {activeViewedUser.email_verified ? "Verified" : "Unverified"}</p>
+                <p className="text-[11px] text-slate-400">Ref Code: {activeViewedUser.referral_code || "—"} • By: {activeViewedUser.referred_by || "Direct"}</p>
+              </div>
+              <div className="rounded-xl bg-[#07090F] border border-white/10 p-3">
+                <p className="text-[10px] uppercase text-slate-400">Trading Pool / Deposited</p>
+                <p className="font-mono font-bold text-white mt-0.5">${Number(activeViewedUser.trading_pool || 0).toFixed(2)} / ${Number(activeViewedUser.total_deposited || 0).toFixed(2)}</p>
+              </div>
+              <div className="rounded-xl bg-[#07090F] border border-white/10 p-3">
+                <p className="text-[10px] uppercase text-slate-400">Withdrawable / Withdrawn</p>
+                <p className="font-mono font-bold text-emerald-400 mt-0.5">${Number(activeViewedUser.withdrawable_balance || 0).toFixed(2)} / ${Number(activeViewedUser.total_withdrawn || 0).toFixed(2)}</p>
+              </div>
+              <div className="rounded-xl bg-[#07090F] border border-white/10 p-3">
+                <p className="text-[10px] uppercase text-slate-400">Total Earnings / Bonuses</p>
+                <p className="font-mono font-bold text-[#F5A623] mt-0.5">${Number(activeViewedUser.total_earnings || 0).toFixed(2)} / ${Number(activeViewedUser.bonuses || 0).toFixed(2)}</p>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#07090F] border border-[#F5A623]/30 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-white">💳 User Withdrawal Wallet (Admin Control)</h4>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Current Locked Wallet:{" "}
+                    <strong className="font-mono text-emerald-400 break-all">
+                      {activeViewedUser.withdrawal_wallet || "Not set yet"}
+                    </strong>
+                    {activeViewedUser.withdrawal_wallet_label ? ` (${activeViewedUser.withdrawal_wallet_label})` : ""}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <input
+                  value={adminWalletLabelInput}
+                  onChange={(e) => setAdminWalletLabelInput(e.target.value)}
+                  placeholder="Wallet Label (e.g. Binance)"
+                  className="px-3.5 py-2.5 rounded-xl bg-[#0D121E] border border-white/15 text-white"
+                />
+                <input
+                  value={adminWalletInput}
+                  onChange={(e) => setAdminWalletInput(e.target.value)}
+                  placeholder="New BEP20 Address (0x...)"
+                  className="md:col-span-2 px-3.5 py-2.5 rounded-xl bg-[#0D121E] border border-white/15 font-mono text-white"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  disabled={busyId === `wallet-${activeViewedUser.id}`}
+                  onClick={() => handleAdminWallet("reset_wallet")}
+                  className="px-4 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-300 font-bold text-xs cursor-pointer"
+                >
+                  Reset Wallet (Let User Add New)
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId === `wallet-${activeViewedUser.id}` || !adminWalletInput.trim()}
+                  onClick={() => handleAdminWallet("set_wallet")}
+                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#F5A623] to-[#D9820B] text-[#07090F] font-extrabold text-xs cursor-pointer disabled:opacity-45"
+                >
+                  Save / Change Wallet Address
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#07090F] border border-white/10 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-extrabold uppercase tracking-wider text-white">🕒 Complete Activity &amp; Wallet History (Date + Time)</h4>
+                <span className="text-[11px] text-slate-400">{viewedLogs.length} events</span>
+              </div>
+
+              {viewedLogs.length === 0 ? (
+                <p className="text-xs text-slate-500 py-4 text-center">No wallet or account change history recorded yet.</p>
+              ) : (
+                <div className="divide-y divide-white/[0.06] max-h-60 overflow-y-auto text-xs">
+                  {viewedLogs.map((item) => (
+                    <div key={item.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                      <div>
+                        <p className="font-bold text-white">
+                          <span className="text-[#F5A623] mr-1.5">[{item.actor}]</span>
+                          {item.title}
+                        </p>
+                        <p className="text-[11px] text-slate-300 break-all">{item.details}</p>
+                      </div>
+                      <span className="text-[11px] font-mono text-slate-400 whitespace-nowrap shrink-0">
+                        {formatDateTime(item.created_at)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {editing && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">

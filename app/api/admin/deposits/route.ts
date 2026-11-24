@@ -27,9 +27,8 @@ export async function POST(req: NextRequest) {
     }
 
     const tx = txRes.rows[0];
-    const alreadyDone = ["completed", "approved", "rejected"].includes(
-      String(tx.status || "").toLowerCase()
-    );
+    const stLower = String(tx.status || "").toLowerCase();
+    const alreadyDone = ["completed", "approved", "rejected"].includes(stLower);
     if (alreadyDone) {
       await client.query("ROLLBACK");
       return NextResponse.json(
@@ -38,19 +37,31 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const amount = Math.abs(Number(tx.amount || 0));
+
     if (decision === "reject") {
       await client.query(
         `UPDATE transactions SET status = 'Rejected' WHERE id = $1`,
         [Number(txId)]
       );
+      await client.query(
+        `UPDATE ufx_transactions SET status = 'Rejected' WHERE user_id = $1 AND LOWER(type) = 'deposit' AND LOWER(status) LIKE '%pending%' AND ABS(amount - $2) < 0.01`,
+        [Number(tx.user_id), amount]
+      );
       await client.query("COMMIT");
-      return NextResponse.json({ ok: true, message: "Deposit rejected." });
+      return NextResponse.json({
+        ok: true,
+        message: "Deposit rejected. No balance was added.",
+      });
     }
 
-    const amount = Math.abs(Number(tx.amount || 0));
     await client.query(
-      `UPDATE transactions SET status = 'Completed' WHERE id = $1`,
+      `UPDATE transactions SET status = 'Approved' WHERE id = $1`,
       [Number(txId)]
+    );
+    await client.query(
+      `UPDATE ufx_transactions SET status = 'Approved' WHERE user_id = $1 AND LOWER(type) = 'deposit' AND LOWER(status) LIKE '%pending%' AND ABS(amount - $2) < 0.01`,
+      [Number(tx.user_id), amount]
     );
 
     const userRes = await client.query(
@@ -65,7 +76,6 @@ export async function POST(req: NextRequest) {
       [Number(tx.user_id), amount]
     );
 
-    // 7% / 2% / 1% referral bonus distribution if referred_by exists
     const userRow = userRes.rows[0];
     if (userRow?.referred_by && amount > 0) {
       const rates = [0.07, 0.02, 0.01];
@@ -93,7 +103,7 @@ export async function POST(req: NextRequest) {
           await client.query(
             `
             INSERT INTO transactions (user_id, type, amount, status, description, network)
-            VALUES ($1, 'Referral Bonus', $2, 'Completed', $3, $4)
+            VALUES ($1, 'Referral Bonus', $2, 'Approved', $3, $4)
             `,
             [
               owner.id,
@@ -110,7 +120,7 @@ export async function POST(req: NextRequest) {
     await client.query("COMMIT");
     return NextResponse.json({
       ok: true,
-      message: `Deposit of $${amount.toFixed(2)} approved and credited to Trading Pool.`,
+      message: `Deposit of $${amount.toFixed(2)} approved and credited to user balance.`,
     });
   } catch (err: any) {
     await client.query("ROLLBACK");

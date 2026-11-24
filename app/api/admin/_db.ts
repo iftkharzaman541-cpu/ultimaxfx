@@ -66,6 +66,8 @@ export async function ensureAdminSchema(pool: Pool) {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_doc_type TEXT DEFAULT '';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_doc_number TEXT DEFAULT '';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_front_image TEXT DEFAULT '';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_back_image TEXT DEFAULT '';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS is_blocked BOOLEAN DEFAULT FALSE;
     ALTER TABLE transactions ADD COLUMN IF NOT EXISTS tx_hash TEXT DEFAULT '';
     ALTER TABLE transactions ADD COLUMN IF NOT EXISTS network TEXT DEFAULT 'BEP20';

@@ -111,7 +111,34 @@ export default function DashboardShell({ initialTab = "dashboard" }: { initialTa
   const [emailOtp, setEmailOtp] = useState("");
   const [kycDocType, setKycDocType] = useState("Passport");
   const [kycDocNumber, setKycDocNumber] = useState("");
-  const [kycFileName, setKycFileName] = useState("");
+  const [kycFrontName, setKycFrontName] = useState("");
+  const [kycBackName, setKycBackName] = useState("");
+  const [kycFrontData, setKycFrontData] = useState("");
+  const [kycBackData, setKycBackData] = useState("");
+
+  const handleKycImagePick = (file: File | undefined, side: "front" | "back") => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 1100;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+          if (side === "front") { setKycFrontName(file.name); setKycFrontData(dataUrl); }
+          else { setKycBackName(file.name); setKycBackData(dataUrl); }
+        }
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  };
   const [profileFullName, setProfileFullName] = useState("");
   const [profilePhone, setProfilePhone] = useState("");
   const [profileCountry, setProfileCountry] = useState("");
@@ -119,6 +146,18 @@ export default function DashboardShell({ initialTab = "dashboard" }: { initialTa
   const [walletAddress, setWalletAddress] = useState("");
   const [newPin, setNewPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
+  const [curPassword, setCurPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [pwCodeSent, setPwCodeSent] = useState(false);
+  const [pwCode, setPwCode] = useState("");
+  const [newEmailInput, setNewEmailInput] = useState("");
+  const [emailChangeCodeSent, setEmailChangeCodeSent] = useState(false);
+  const [emailChangeCode, setEmailChangeCode] = useState("");
+  const [prefLang, setPrefLang] = useState("English");
+  const [notifyEmailState, setNotifyEmailState] = useState(true);
+  const [notifyPayoutState, setNotifyPayoutState] = useState(true);
+  const [notifyRefState, setNotifyRefState] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
   const notify = (type: "success" | "error", text: string) => {
@@ -913,62 +952,305 @@ export default function DashboardShell({ initialTab = "dashboard" }: { initialTa
             </div>
           )}
 
-          {activeTab === "wallet" && (
-            <div className="space-y-6">
-              <div><h2 className="text-2xl font-extrabold text-white">Wallet</h2><p className="text-xs text-slate-400 mt-0.5">Fund your account with USDT (BEP20) and withdraw your earnings.</p></div>
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-                <div className="lg:col-span-2 ufx-card rounded-2xl p-6 space-y-4">
-                  <p className="text-xs text-slate-400">💳 Available Balance</p>
-                  <p className="text-4xl font-black text-white">${user.withdrawable_balance.toFixed(2)}</p>
-                  <div className="flex gap-3 pt-2">
-                    <button onClick={() => { setDepositNetwork("BEP20"); openFundWithPreset("500", "Manual USDT Deposit"); }} className="ufx-gold-btn px-5 py-2.5 rounded-xl text-xs">↓ Start Trading</button>
-                    <button onClick={() => setWithdrawModal(true)} className="px-5 py-2.5 rounded-xl bg-[#111726] border border-white/15 text-xs font-semibold text-white">↑ Withdraw</button>
+          {activeTab === "wallet" && (() => {
+            const walletHistory = transactions.filter((t) => {
+              const tp = String(t.type || "").toLowerCase();
+              return tp.includes("deposit") || tp.includes("withdraw");
+            });
+            const badgeStyle = (st: string) => {
+              const s = String(st || "").toLowerCase();
+              if (s.includes("approve") || s.includes("complet")) {
+                return "bg-emerald-500/15 text-emerald-300 border border-emerald-500/35";
+              }
+              if (s.includes("reject") || s.includes("fail")) {
+                return "bg-rose-500/15 text-rose-300 border border-rose-500/35";
+              }
+              return "bg-[#F5A623]/15 text-[#F5A623] border border-[#F5A623]/35";
+            };
+            const displayStatus = (st: string) => {
+              const s = String(st || "").toLowerCase();
+              if (s.includes("approve") || s.includes("complet")) return "Approved";
+              if (s.includes("reject")) return "Rejected";
+              return "Pending";
+            };
+            return (
+              <div className="space-y-6">
+                <div>
+                  <h2 className="text-2xl font-extrabold text-white">Wallet</h2>
+                  <p className="text-xs text-slate-400 mt-0.5">Fund your account with USDT (BEP20 / TRC20) and withdraw your earnings.</p>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                  <div className="lg:col-span-2 ufx-card rounded-2xl p-6 space-y-4">
+                    <p className="text-xs text-slate-400">💳 Available Balance</p>
+                    <p className="text-4xl font-black text-white">${user.withdrawable_balance.toFixed(2)}</p>
+                    <p className="text-xs text-slate-400">Trading Pool: <strong className="text-[#F5A623]">${user.trading_pool.toFixed(2)}</strong></p>
+                    <div className="flex gap-3 pt-2">
+                      <button onClick={() => { setDepositNetwork("BEP20"); openFundWithPreset("500", "Manual USDT Deposit"); }} className="ufx-gold-btn px-5 py-2.5 rounded-xl text-xs cursor-pointer">↓ Start Trading</button>
+                      <button onClick={() => setWithdrawModal(true)} className="px-5 py-2.5 rounded-xl bg-[#111726] border border-white/15 text-xs font-semibold text-white cursor-pointer">↑ Withdraw</button>
+                    </div>
+                  </div>
+                  <div className="space-y-4">
+                    <div className="ufx-card rounded-2xl p-5"><p className="text-[11px] uppercase text-slate-400">TOTAL DEPOSITED</p><p className="text-xl font-extrabold text-white">${user.total_deposited.toFixed(2)}</p></div>
+                    <div className="ufx-card rounded-2xl p-5"><p className="text-[11px] uppercase text-slate-400">TOTAL WITHDRAWN</p><p className="text-xl font-extrabold text-white">${user.total_withdrawn.toFixed(2)}</p></div>
                   </div>
                 </div>
-                <div className="space-y-4">
-                  <div className="ufx-card rounded-2xl p-5"><p className="text-[11px] uppercase text-slate-400">TOTAL DEPOSITED</p><p className="text-xl font-extrabold text-white">${user.total_deposited.toFixed(2)}</p></div>
-                  <div className="ufx-card rounded-2xl p-5"><p className="text-[11px] uppercase text-slate-400">TOTAL WITHDRAWN</p><p className="text-xl font-extrabold text-white">${user.total_withdrawn.toFixed(2)}</p></div>
-                </div>
-              </div>
-              <div className="ufx-card rounded-2xl p-6 space-y-4">
-                <h3 className="text-base font-bold text-white">Lock in compounding</h3>
-                <p className="text-xs text-slate-400">Choose a term of 30 / 90 / 120 / 180 / 365 days. During it your trade profit is added to your trading pool and staked again.</p>
-                <button onClick={() => setCompoundModal(true)} className="ufx-gold-btn w-full py-3 rounded-xl text-xs">🔒 Choose a term</button>
-              </div>
-            </div>
-          )}
 
-          {activeTab === "verification" && (
-            <div className="space-y-6">
-              <div><h2 className="text-2xl font-extrabold text-white">Account Verification</h2><p className="text-xs text-slate-400 mt-0.5">Verify your email and identity to unlock withdrawals.</p></div>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                 <div className="ufx-card rounded-2xl p-6 space-y-4">
-                  <div className="flex justify-between items-center"><h3 className="text-sm font-bold text-white">✉ Email Verification</h3><span className="px-2.5 py-1 rounded-lg bg-slate-800 text-xs">{user.email_verified ? "Verified" : "Unverified"}</span></div>
-                  <p className="text-xs text-slate-400">{user.email}</p>
-                  {!emailCodeSent ? (
-                    <button onClick={() => { setEmailCodeSent(true); notify("success", "6-digit code sent to email."); }} className="ufx-gold-btn px-5 py-2.5 rounded-xl text-xs">Send Code →</button>
-                  ) : (
-                    <div className="flex gap-2">
-                      <input maxLength={6} value={emailOtp} onChange={(e) => setEmailOtp(e.target.value)} placeholder="6-digit code" className="px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs font-mono text-white w-40" />
-                      <button onClick={() => runAction("verify_email", { code: emailOtp })} className="ufx-gold-btn px-4 py-2.5 rounded-xl text-xs">Confirm</button>
-                    </div>
-                  )}
+                  <h3 className="text-base font-bold text-white">Lock in compounding</h3>
+                  <p className="text-xs text-slate-400">Choose a term of 30 / 90 / 120 / 180 / 365 days. During it your trade profit is added to your trading pool and staked again.</p>
+                  <button onClick={() => setCompoundModal(true)} className="ufx-gold-btn w-full py-3 rounded-xl text-xs cursor-pointer">🔒 Choose a term</button>
                 </div>
-                <div className="ufx-card rounded-2xl p-6 space-y-4">
-                  <div className="flex justify-between items-center"><h3 className="text-sm font-bold text-white">🪪 Identity Verification</h3><span className="px-2.5 py-1 rounded-lg bg-slate-800 text-xs">{user.kyc_status}</span></div>
-                  <select value={kycDocType} onChange={(e) => setKycDocType(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs text-white">
-                    <option>Passport</option><option>National ID Card (CNIC)</option><option>Driver&apos;s License</option>
-                  </select>
-                  <input value={kycDocNumber} onChange={(e) => setKycDocNumber(e.target.value)} placeholder="e.g. A1234567" className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs text-white" />
-                  <label className="block rounded-xl bg-[#090D16] border border-dashed border-[#F5A623]/35 p-5 text-center cursor-pointer text-xs text-slate-300">
-                    <input type="file" accept="image/*" className="hidden" onChange={(e) => setKycFileName(e.target.files?.[0]?.name || "")} />
-                    {kycFileName || "Tap to upload document photo (JPG, PNG, HEIC)"}
-                  </label>
-                  <button onClick={() => runAction("submit_kyc", { docType: kycDocType, docNumber: kycDocNumber })} className="ufx-gold-btn px-5 py-2.5 rounded-xl text-xs">Submit for Review →</button>
+
+                <div className="ufx-card rounded-2xl p-5 md:p-6 space-y-4 overflow-x-auto">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold uppercase tracking-wider text-white">Deposit &amp; Withdraw History</h3>
+                      <p className="text-xs text-slate-400 mt-0.5">Live status of your deposit and withdrawal requests (Pending, Approved, Rejected).</p>
+                    </div>
+                    <span className="text-xs text-slate-400">{walletHistory.length} records</span>
+                  </div>
+
+                  <table className="w-full text-xs text-left">
+                    <thead className="text-slate-400 border-b border-white/10">
+                      <tr>
+                        <th className="py-2.5 pr-3">Type</th>
+                        <th className="py-2.5 pr-3">Details</th>
+                        <th className="py-2.5 pr-3">Amount</th>
+                        <th className="py-2.5 pr-3">Date</th>
+                        <th className="py-2.5 text-right">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.06]">
+                      {walletHistory.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="py-8 text-center text-slate-500">No deposit or withdrawal history yet.</td>
+                        </tr>
+                      ) : (
+                        walletHistory.map((item: any) => {
+                          const isDep = String(item.type || "").toLowerCase().includes("deposit");
+                          const amt = Math.abs(Number(item.amount || 0));
+                          const stLabel = displayStatus(item.status);
+                          return (
+                            <tr key={item.id} className="hover:bg-white/[0.02] transition-colors">
+                              <td className="py-3 pr-3 font-bold">
+                                <span className={isDep ? "text-emerald-400" : "text-[#F5A623]"}>
+                                  {isDep ? "↓ Deposit" : "↑ Withdraw"}
+                                </span>
+                              </td>
+                              <td className="py-3 pr-3 text-slate-300 max-w-[280px] truncate">{String(item.description || item.type || "").replace(/\bManual\s+/gi, "")}</td>
+                              <td className={`py-3 pr-3 font-mono font-bold ${isDep ? "text-emerald-400" : "text-rose-400"}`}>
+                                {isDep ? `+$${amt.toFixed(2)}` : `-$${amt.toFixed(2)}`}
+                              </td>
+                              <td className="py-3 pr-3 text-slate-400 whitespace-nowrap">
+                                {item.created_at ? new Date(item.created_at).toLocaleDateString() : "—"}
+                              </td>
+                              <td className="py-3 text-right whitespace-nowrap">
+                                <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${badgeStyle(item.status)}`}>
+                                  {stLabel}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
+
+          {activeTab === "verification" && (() => {
+            const kycNorm = String(user.kyc_status || "Unverified");
+            const isVerified = kycNorm.toLowerCase() === "verified";
+            const isPending = kycNorm.toLowerCase() === "pending";
+            const isLocked = isVerified || isPending;
+            return (
+              <div className="space-y-6 transition-all duration-300">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight">Account Verification</h2>
+                    <p className="text-xs md:text-sm text-slate-400 mt-1">Verify your email and unique government ID to unlock full withdrawals.</p>
+                  </div>
+                  <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#101522] border border-[#F5A623]/30 text-xs font-semibold text-slate-200 self-start sm:self-auto">
+                    <span className={`w-2 h-2 rounded-full ${isVerified ? "bg-emerald-400" : isPending ? "bg-amber-400 animate-ping" : "bg-slate-400"}`} />
+                    <span>KYC Status: <strong className={isVerified ? "text-emerald-400" : isPending ? "text-[#F5A623]" : "text-slate-300"}>{kycNorm}</strong></span>
+                  </div>
+                </div>
+
+                {isPending && (
+                  <div className="rounded-2xl bg-gradient-to-r from-[#281C0B] via-[#17141A] to-[#101522] border border-[#F5A623]/50 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_10px_30px_rgba(245,166,35,0.12)] transition-all duration-300">
+                    <div className="flex items-start sm:items-center gap-3.5">
+                      <div className="w-11 h-11 rounded-xl bg-[#F5A623]/15 border border-[#F5A623]/40 flex items-center justify-center text-[#F5A623] text-lg shrink-0 animate-pulse">⏳</div>
+                      <div>
+                        <h3 className="text-sm md:text-base font-bold text-[#F5A623]">Verification Pending Admin Approval</h3>
+                        <p className="text-xs text-slate-300 mt-0.5">Your ID verification is under review. Re-submission is locked until admin updates your status.</p>
+                      </div>
+                    </div>
+                    <span className="px-3.5 py-1.5 rounded-xl bg-[#F5A623]/15 border border-[#F5A623]/40 text-[#F5A623] text-xs font-extrabold uppercase tracking-wider shrink-0">Pending</span>
+                  </div>
+                )}
+
+                {isVerified && (
+                  <div className="rounded-2xl bg-gradient-to-r from-[#0B2219] via-[#0F1A18] to-[#101522] border border-emerald-500/45 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_10px_30px_rgba(16,185,129,0.14)] transition-all duration-300">
+                    <div className="flex items-start sm:items-center gap-3.5">
+                      <div className="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center text-emerald-400 text-lg shrink-0">✓</div>
+                      <div>
+                        <h3 className="text-sm md:text-base font-bold text-emerald-300">Account Identity Verified</h3>
+                        <p className="text-xs text-slate-300 mt-0.5">Your KYC is approved and permanently locked to this account. You cannot submit verification again.</p>
+                      </div>
+                    </div>
+                    <span className="px-3.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 text-xs font-extrabold uppercase tracking-wider shrink-0">Verified</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+                  <div className="ufx-card rounded-2xl p-6 md:p-7 min-h-[380px] flex flex-col justify-between space-y-5 transition-all duration-300">
+                    <div className="space-y-4">
+                      <div className="flex justify-between items-center pb-3 border-b border-white/[0.07]">
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-9 h-9 rounded-xl bg-[#F5A623]/15 border border-[#F5A623]/30 flex items-center justify-center text-[#F5A623]">✉</span>
+                          <h3 className="text-sm md:text-base font-bold text-white">Email Verification</h3>
+                        </div>
+                        <span className={`px-3 py-1 rounded-full text-xs font-bold ${user.email_verified ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/35" : "bg-slate-800/90 text-slate-300 border border-white/10"}`}>
+                          {user.email_verified ? "Verified" : "Unverified"}
+                        </span>
+                      </div>
+                      <p className="text-xs md:text-sm text-slate-300">Registered Email: <strong className="text-white font-mono">{user.email}</strong></p>
+                      <p className="text-xs text-slate-400 leading-relaxed">Confirm your email address with a one-time 6-digit security code for account alerts and withdrawal protection.</p>
+                    </div>
+
+                    <div className="pt-2">
+                      {!emailCodeSent ? (
+                        <button
+                          type="button"
+                          onClick={() => { setEmailCodeSent(true); notify("success", "6-digit verification code sent to your email."); }}
+                          className="ufx-gold-btn w-full sm:w-auto px-6 py-3 rounded-xl text-xs md:text-sm hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 cursor-pointer"
+                        >
+                          Send Code →
+                        </button>
+                      ) : (
+                        <div className="flex flex-wrap gap-2.5">
+                          <input
+                            maxLength={6}
+                            value={emailOtp}
+                            onChange={(e) => setEmailOtp(e.target.value)}
+                            placeholder="6-digit code"
+                            className="px-4 py-2.5 rounded-xl bg-[#090D16] border border-white/15 focus:border-[#F5A623] outline-none text-xs md:text-sm font-mono text-white w-44 transition-colors"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => runAction("verify_email", { code: emailOtp })}
+                            className="ufx-gold-btn px-5 py-2.5 rounded-xl text-xs md:text-sm hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 cursor-pointer"
+                          >
+                            Confirm Code
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="ufx-card rounded-2xl p-6 md:p-7 min-h-[380px] flex flex-col justify-between space-y-5 transition-all duration-300">
+                    <div className="space-y-4">
+                      <div className="flex justify-between items-center pb-3 border-b border-white/[0.07]">
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-9 h-9 rounded-xl bg-[#F5A623]/15 border border-[#F5A623]/30 flex items-center justify-center text-[#F5A623]">🪪</span>
+                          <h3 className="text-sm md:text-base font-bold text-white">Identity Verification</h3>
+                        </div>
+                        <span className={`px-3 py-1 rounded-full text-xs font-bold ${isVerified ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/35" : isPending ? "bg-[#F5A623]/15 text-[#F5A623] border border-[#F5A623]/40 animate-pulse" : "bg-slate-800/90 text-slate-300 border border-white/10"}`}>
+                          {kycNorm}
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-slate-400 leading-relaxed">
+                        1 ID card can verify only <strong className="text-slate-200">1 account</strong>. Submitting an ID card already used on another account will be rejected.
+                      </p>
+
+                      <div className="space-y-3.5">
+                        <select
+                          disabled={isLocked}
+                          value={kycDocType}
+                          onChange={(e) => setKycDocType(e.target.value)}
+                          className="w-full px-4 py-3 rounded-xl bg-[#090D16] border border-white/15 focus:border-[#F5A623] outline-none text-xs md:text-sm text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                        >
+                          <option>Passport</option>
+                          <option>National ID Card (CNIC)</option>
+                          <option>Driver&apos;s License</option>
+                        </select>
+
+                        <input
+                          disabled={isLocked}
+                          value={kycDocNumber}
+                          onChange={(e) => setKycDocNumber(e.target.value)}
+                          placeholder="Unique ID / Document Number (e.g. 35202-1234567-1 or A1234567)"
+                          className="w-full px-4 py-3 rounded-xl bg-[#090D16] border border-white/15 focus:border-[#F5A623] outline-none text-xs md:text-sm font-mono text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                        />
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                          <label className={`block rounded-xl bg-[#090D16] border border-dashed p-4 text-center transition-all duration-200 ${isLocked ? "border-white/10 opacity-50 cursor-not-allowed" : kycFrontName ? "border-emerald-400/60 bg-emerald-500/[0.06] cursor-pointer" : "border-[#F5A623]/40 hover:border-[#F5A623] hover:bg-[#0D1322] cursor-pointer"}`}>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              disabled={isLocked}
+                              className="hidden"
+                              onChange={(e) => handleKycImagePick(e.target.files?.[0], "front")}
+                            />
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-[#F5A623] block mb-1">1. Front Side *</span>
+                            <span className="text-xs text-slate-200 font-medium block truncate">
+                              {kycFrontName ? `✓ ${kycFrontName}` : "Upload Front Photo (JPG, PNG, HEIC)"}
+                            </span>
+                          </label>
+
+                          <label className={`block rounded-xl bg-[#090D16] border border-dashed p-4 text-center transition-all duration-200 ${isLocked ? "border-white/10 opacity-50 cursor-not-allowed" : kycBackName ? "border-emerald-400/60 bg-emerald-500/[0.06] cursor-pointer" : "border-[#F5A623]/40 hover:border-[#F5A623] hover:bg-[#0D1322] cursor-pointer"}`}>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              disabled={isLocked}
+                              className="hidden"
+                              onChange={(e) => handleKycImagePick(e.target.files?.[0], "back")}
+                            />
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-[#F5A623] block mb-1">2. Back Side *</span>
+                            <span className="text-xs text-slate-200 font-medium block truncate">
+                              {kycBackName ? `✓ ${kycBackName}` : "Upload Back Photo (JPG, PNG, HEIC)"}
+                            </span>
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      {isLocked ? (
+                        <div className="w-full px-4 py-3 rounded-xl bg-white/[0.04] border border-white/10 text-xs font-semibold text-slate-300 flex items-center justify-between">
+                          <span>{isVerified ? "✓ KYC Verified — Re-submission disabled" : "⏳ KYC Pending — Awaiting admin approval"}</span>
+                          <span className={isVerified ? "text-emerald-400 font-bold" : "text-[#F5A623] font-bold"}>{kycNorm}</span>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={submitting || !kycDocNumber.trim() || !kycFrontData || !kycBackData}
+                          onClick={() => {
+                            if (!kycFrontData || !kycBackData) {
+                              return notify("error", "Please upload both Front and Back images of your document.");
+                            }
+                            runAction("submit_kyc", {
+                              docType: kycDocType,
+                              docNumber: kycDocNumber.trim(),
+                              frontImage: kycFrontData,
+                              backImage: kycBackData,
+                            });
+                          }}
+                          className={`ufx-gold-btn w-full sm:w-auto px-6 py-3 rounded-xl text-xs md:text-sm hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 cursor-pointer ${(submitting || !kycDocNumber.trim() || !kycFrontName || !kycBackName) ? "opacity-45 cursor-not-allowed pointer-events-none" : ""}`}
+                        >
+                          {submitting ? "Submitting..." : "Submit for Review →"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {activeTab === "profile" && (
             <div className="space-y-6">
@@ -1015,27 +1297,310 @@ export default function DashboardShell({ initialTab = "dashboard" }: { initialTa
             </div>
           )}
 
-          {activeTab === "settings" && (
-            <div className="space-y-6">
-              <div><h2 className="text-2xl font-extrabold text-white">Settings</h2><p className="text-xs text-slate-400 mt-0.5">Manage your account security, withdrawals and preferences.</p></div>
-              <div className="ufx-card rounded-2xl p-6 space-y-4">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-white">💳 WITHDRAWAL WALLET (USDT BEP20 — SET ONCE)</h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <input value={walletLabel} onChange={(e) => setWalletLabel(e.target.value)} placeholder="Label (Binance, Trust Wallet...)" className="px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs text-white" />
-                  <input value={walletAddress} onChange={(e) => setWalletAddress(e.target.value)} placeholder="USDT BEP20 Address (0x...)" className="px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs font-mono text-white" />
+          {activeTab === "settings" && (() => {
+            const lockedWallet = String(user.withdrawal_wallet || "").trim();
+            const isWalletLocked = Boolean(lockedWallet);
+            const twoFaOn = Boolean(user.two_fa_enabled);
+            return (
+              <div className="space-y-5">
+                <div>
+                  <h2 className="text-2xl font-extrabold text-white">Settings</h2>
+                  <p className="text-xs text-slate-400 mt-0.5">Manage your account security, withdrawals and preferences.</p>
                 </div>
-                <button onClick={() => runAction("set_wallet", { wallet: walletAddress, label: walletLabel })} className="ufx-gold-btn px-4 py-2.5 rounded-xl text-xs">Save &amp; Lock BEP20 Wallet</button>
-              </div>
-              <div className="ufx-card rounded-2xl p-6 space-y-4">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-white">🔒 WITHDRAWAL PIN (4–6 DIGITS)</h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <input type="password" maxLength={6} value={newPin} onChange={(e) => setNewPin(e.target.value)} placeholder="New PIN" className="px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs text-white" />
-                  <input type="password" maxLength={6} value={confirmPin} onChange={(e) => setConfirmPin(e.target.value)} placeholder="Confirm PIN" className="px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs text-white" />
+
+                <div className="ufx-card rounded-2xl p-5 md:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sky-400">✈</span>
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">TELEGRAM</h3>
+                    </div>
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      Connect Telegram to receive instant <strong className="text-white">signal &amp; trade alerts</strong>, check your balance, and open positions right inside the bot (@ultimaxfx_signals).
+                    </p>
+                  </div>
+                  <a
+                    href="https://t.me/ultimaxfx_signals"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="ufx-gold-btn px-4 py-2.5 rounded-xl text-xs whitespace-nowrap shrink-0 inline-flex items-center gap-1.5"
+                  >
+                    <span>✈</span>
+                    <span>Connect Telegram</span>
+                  </a>
                 </div>
-                <button onClick={() => { if (newPin !== confirmPin) return notify("error", "PIN mismatch."); runAction("set_pin", { pin: newPin }); }} className="ufx-gold-btn px-4 py-2.5 rounded-xl text-xs">Set PIN</button>
+
+                <div className="ufx-card rounded-2xl p-5 md:p-6 space-y-4">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[#F5A623]">🔑</span>
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">CHANGE PASSWORD</h3>
+                    </div>
+                    <p className="text-xs text-slate-400 mt-1">A verification code will be emailed to you to confirm this change.</p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-200 mb-1.5">Current Password</label>
+                      <input type="password" value={curPassword} onChange={(e) => setCurPassword(e.target.value)} placeholder="••••••••" className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 focus:border-[#F5A623] outline-none text-xs text-white" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-200 mb-1.5">New Password</label>
+                      <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="••••••••" className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 focus:border-[#F5A623] outline-none text-xs text-white" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-200 mb-1.5">Confirm New</label>
+                      <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="••••••••" className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 focus:border-[#F5A623] outline-none text-xs text-white" />
+                    </div>
+                  </div>
+                  {!pwCodeSent ? (
+                    <button
+                      type="button"
+                      onClick={() => { setPwCodeSent(true); notify("success", "6-digit password change code sent to your email."); }}
+                      className="ufx-gold-btn px-4 py-2.5 rounded-xl text-xs inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      <span>✉</span>
+                      <span>Send code</span>
+                    </button>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <input maxLength={6} value={pwCode} onChange={(e) => setPwCode(e.target.value)} placeholder="6-digit code" className="px-3.5 py-2 rounded-xl bg-[#090D16] border border-white/15 text-xs font-mono text-white w-36" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (newPassword !== confirmPassword) return notify("error", "New passwords do not match.");
+                          runAction("change_password", { currentPassword: curPassword, newPassword, code: pwCode }, () => {
+                            setCurPassword(""); setNewPassword(""); setConfirmPassword(""); setPwCode(""); setPwCodeSent(false);
+                          });
+                        }}
+                        className="ufx-gold-btn px-4 py-2 rounded-xl text-xs cursor-pointer"
+                      >
+                        Update Password
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="ufx-card rounded-2xl p-5 md:p-6 space-y-4">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[#F5A623]">✉</span>
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">CHANGE EMAIL</h3>
+                    </div>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Current email: <strong className="text-slate-200">{user.email}</strong>. A verification code will be sent to your <strong className="text-slate-200">current</strong> email to authorize the change. You&apos;ll re-verify the new address afterwards.
+                    </p>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-200 mb-1.5">New Email Address</label>
+                    <input value={newEmailInput} onChange={(e) => setNewEmailInput(e.target.value)} placeholder="you@example.com" className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 focus:border-[#F5A623] outline-none text-xs text-white" />
+                  </div>
+                  {!emailChangeCodeSent ? (
+                    <button
+                      type="button"
+                      onClick={() => { setEmailChangeCodeSent(true); notify("success", "6-digit authorization code sent to current email."); }}
+                      className="ufx-gold-btn px-4 py-2.5 rounded-xl text-xs inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      <span>✉</span>
+                      <span>Send code</span>
+                    </button>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <input maxLength={6} value={emailChangeCode} onChange={(e) => setEmailChangeCode(e.target.value)} placeholder="6-digit code" className="px-3.5 py-2 rounded-xl bg-[#090D16] border border-white/15 text-xs font-mono text-white w-36" />
+                      <button
+                        type="button"
+                        onClick={() => runAction("change_email", { newEmail: newEmailInput, code: emailChangeCode }, () => { setNewEmailInput(""); setEmailChangeCode(""); setEmailChangeCodeSent(false); })}
+                        className="ufx-gold-btn px-4 py-2 rounded-xl text-xs cursor-pointer"
+                      >
+                        Confirm Email Change
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="ufx-card rounded-2xl p-5 md:p-6 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[#F5A623]">💳</span>
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">WITHDRAWAL WALLET</h3>
+                    </div>
+                    <span className={isWalletLocked ? "px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35" : "px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#19150E] text-[#F5A623] border border-[#F5A623]/35"}>
+                      {isWalletLocked ? "🔒 Locked" : "🛡 Not set"}
+                    </span>
+                  </div>
+
+                  {isWalletLocked ? (
+                    <div className="space-y-2.5">
+                      <p className="text-xs text-slate-400">Your USDT (BEP20) payout address is locked. Only Admin can reset or change it.</p>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div className="px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/10">
+                          <p className="text-[10px] uppercase text-slate-400">Label</p>
+                          <p className="text-xs font-bold text-white mt-0.5">{user.withdrawal_wallet_label || "BEP20 Wallet"}</p>
+                        </div>
+                        <div className="px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-emerald-500/30">
+                          <p className="text-[10px] uppercase text-slate-400">Locked USDT BEP20 Address</p>
+                          <p className="text-xs font-mono font-bold text-emerald-400 mt-0.5 break-all">{lockedWallet}</p>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <p className="text-xs text-slate-400">
+                        Set your <strong className="text-slate-200">one</strong> USDT (BEP20) payout address. For your security this is <strong className="text-slate-200">set once</strong> — afterwards only support/admin can change it, so enter it carefully.
+                      </p>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-200 mb-1.5">Label (optional)</label>
+                          <input value={walletLabel} onChange={(e) => setWalletLabel(e.target.value)} placeholder="Binance, Trust Wallet..." className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 focus:border-[#F5A623] outline-none text-xs text-white" />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-200 mb-1.5">USDT BEP20 Address</label>
+                          <input value={walletAddress} onChange={(e) => setWalletAddress(e.target.value)} placeholder="0x..." className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 focus:border-[#F5A623] outline-none text-xs font-mono text-white" />
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={submitting || !walletAddress.trim()}
+                        onClick={() => runAction("set_wallet", { wallet: walletAddress.trim(), label: walletLabel.trim() }, () => { setWalletAddress(""); setWalletLabel(""); })}
+                        className={submitting || !walletAddress.trim() ? "ufx-gold-btn px-4 py-2.5 rounded-xl text-xs inline-flex items-center gap-2 cursor-pointer opacity-45 cursor-not-allowed pointer-events-none" : "ufx-gold-btn px-4 py-2.5 rounded-xl text-xs inline-flex items-center gap-2 cursor-pointer"}
+                      >
+                        <span>✉</span>
+                        <span>Save &amp; Lock Wallet</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                <div className="ufx-card rounded-2xl p-5 md:p-6 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[#F5A623]">🔒</span>
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">WITHDRAWAL PIN</h3>
+                    </div>
+                    <span className={user.has_pin ? "px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35" : "px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#19150E] text-[#F5A623] border border-[#F5A623]/35"}>
+                      {user.has_pin ? "✓ Set" : "🛡 Not set"}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    Set a 4–6 digit PIN. It&apos;s required on every withdrawal and is <strong className="text-slate-200">set once</strong> — only support can reset it later.
+                  </p>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-200 mb-1.5">New PIN</label>
+                      <input type="password" maxLength={6} value={newPin} onChange={(e) => setNewPin(e.target.value)} placeholder="4–6 digits" className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 focus:border-[#F5A623] outline-none text-xs text-white" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-200 mb-1.5">Confirm PIN</label>
+                      <input type="password" maxLength={6} value={confirmPin} onChange={(e) => setConfirmPin(e.target.value)} placeholder="••••••" className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 focus:border-[#F5A623] outline-none text-xs text-white" />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (newPin !== confirmPin) return notify("error", "PIN and Confirm PIN do not match.");
+                      runAction("set_pin", { pin: newPin }, () => { setNewPin(""); setConfirmPin(""); });
+                    }}
+                    className="ufx-gold-btn px-4 py-2.5 rounded-xl text-xs inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <span>✉</span>
+                    <span>Send code to set PIN</span>
+                  </button>
+                </div>
+
+                <div className="ufx-card rounded-2xl p-5 md:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-[#F5A623]">📱</span>
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">TWO-FACTOR AUTHENTICATION</h3>
+                      <span className={twoFaOn ? "px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35" : "px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-800 text-slate-300 border border-white/10"}>
+                        {twoFaOn ? "On" : "Off"}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-400 leading-relaxed">
+                      Add an extra layer with an authenticator app. When on, a 6-digit code is required to <strong className="text-slate-200">withdraw</strong> and to <strong className="text-slate-200">change your PIN</strong>.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => runAction("toggle_2fa")}
+                    className="ufx-gold-btn px-4 py-2.5 rounded-xl text-xs whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <span>📱</span>
+                    <span>{twoFaOn ? "Disable 2FA" : "Enable 2FA"}</span>
+                  </button>
+                </div>
+
+                <div className="ufx-card rounded-2xl p-5 md:p-6 space-y-4">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[#F5A623]">🔔</span>
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">NOTIFICATIONS</h3>
+                  </div>
+                  <div className="divide-y divide-white/[0.06]">
+                    {[
+                      { label: "Email Notifications", sub: "Receive account updates by email", val: notifyEmailState, toggle: () => { const nv = !notifyEmailState; setNotifyEmailState(nv); runAction("update_prefs", { notify_email: nv }); } },
+                      { label: "Payout Alerts", sub: "Notify me when daily payouts are credited", val: notifyPayoutState, toggle: () => { const nv = !notifyPayoutState; setNotifyPayoutState(nv); runAction("update_prefs", { notify_payout: nv }); } },
+                      { label: "Referral Alerts", sub: "Notify me when a referral invests", val: notifyRefState, toggle: () => { const nv = !notifyRefState; setNotifyRefState(nv); runAction("update_prefs", { notify_referral: nv }); } },
+                    ].map((row) => (
+                      <div key={row.label} className="py-3.5 first:pt-1 last:pb-1 flex items-center justify-between gap-4">
+                        <div className="flex items-center gap-3">
+                          <span className="w-8 h-8 rounded-lg bg-[#090D16] border border-white/10 flex items-center justify-center text-xs text-slate-300">🔔</span>
+                          <div>
+                            <p className="text-xs md:text-sm font-bold text-white">{row.label}</p>
+                            <p className="text-xs text-slate-400">{row.sub}</p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={row.toggle}
+                          className={row.val ? "w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer bg-[#F5A623]" : "w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer bg-slate-700"}
+                        >
+                          <span className={row.val ? "block w-5 h-5 rounded-full bg-white transition-transform translate-x-5" : "block w-5 h-5 rounded-full bg-white transition-transform translate-x-0"} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="ufx-card rounded-2xl p-5 md:p-6 space-y-4">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[#F5A623]">🌙</span>
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">PREFERENCES</h3>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-200 mb-1.5">Language</label>
+                      <select value={prefLang} onChange={(e) => { setPrefLang(e.target.value); notify("success", "Language set to " + e.target.value); }} className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs text-white">
+                        <option>English</option>
+                        <option>Urdu</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-200 mb-1.5">Theme</label>
+                      <div className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-slate-200 flex items-center gap-2">
+                        <span>🌙</span>
+                        <span>Dark (default)</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="ufx-card rounded-2xl p-5 md:p-6 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-emerald-400">🛡</span>
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">ACCOUNT</h3>
+                  </div>
+                  <div>
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="px-4 py-2 rounded-xl bg-[#111726] hover:bg-rose-500/15 border border-white/15 hover:border-rose-500/40 text-xs font-semibold text-slate-200 hover:text-rose-300 inline-flex items-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <span>↪</span>
+                      <span>Sign out</span>
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {activeTab === "app" && (
             <div className="space-y-6">
