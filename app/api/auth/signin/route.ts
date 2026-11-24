@@ -28,6 +28,7 @@ export async function POST(req: Request) {
     }
 
     await ensureUsersTable(pool);
+    await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(30) DEFAULT 'user', ADD COLUMN IF NOT EXISTS balance_usdt NUMERIC(18,2) DEFAULT 0, ADD COLUMN IF NOT EXISTS pool_usdt NUMERIC(18,2) DEFAULT 0, ADD COLUMN IF NOT EXISTS country_code VARCHAR(20), ADD COLUMN IF NOT EXISTS country_iso VARCHAR(10), ADD COLUMN IF NOT EXISTS phone VARCHAR(40), ADD COLUMN IF NOT EXISTS referral_code VARCHAR(100)`);
     const res = await pool.query(
       `SELECT id, full_name, email, username, password_hash, role, balance_usdt, pool_usdt
        FROM users

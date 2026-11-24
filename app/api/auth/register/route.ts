@@ -60,6 +60,7 @@ export async function POST(req: Request) {
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
+    await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS country_code VARCHAR(20), ADD COLUMN IF NOT EXISTS country_iso VARCHAR(10), ADD COLUMN IF NOT EXISTS phone VARCHAR(40), ADD COLUMN IF NOT EXISTS referral_code VARCHAR(100)`);
     const inserted = await pool.query(
       `INSERT INTO users
        (full_name, email, username, password_hash, country_code, country_iso, phone, referral_code)
