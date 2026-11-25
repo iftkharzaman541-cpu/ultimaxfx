@@ -70,6 +70,15 @@ async function ensureSchemaOnce() {
         status VARCHAR(32) DEFAULT 'Open',
         created_at TIMESTAMP DEFAULT NOW()
       );
+      CREATE TABLE IF NOT EXISTS ufx_support_messages (
+        id SERIAL PRIMARY KEY,
+        ticket_id INTEGER NOT NULL,
+        sender_role VARCHAR(16) NOT NULL,
+        sender_id INTEGER,
+        body TEXT NOT NULL,
+        attachment_url TEXT,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
     `);
     schemaReady = true;
   } catch {
@@ -242,6 +251,61 @@ export async function GET(req: NextRequest) {
       safeQuery("SELECT * FROM ufx_compounding_locks WHERE user_id = $1 ORDER BY created_at DESC", [u.id]),
     ]);
 
+    const ticketIds = (ticketRows || []).map((t: any) => Number(t.id)).filter(Boolean);
+    let chatMsgRows: any[] = [];
+    if (ticketIds.length > 0) {
+      chatMsgRows = await safeQuery(
+        `SELECT id, ticket_id, sender_role, sender_id, body, COALESCE(attachment_url, '') AS attachment_url, created_at FROM ufx_support_messages WHERE ticket_id = ANY($1::int[]) ORDER BY id ASC`,
+        [ticketIds]
+      );
+    }
+    const groupedMsgs = new Map<number, any[]>();
+    for (const m of chatMsgRows) {
+      const k = Number(m.ticket_id);
+      if (!groupedMsgs.has(k)) groupedMsgs.set(k, []);
+      groupedMsgs.get(k)!.push(m);
+    }
+    const enrichedTickets = (ticketRows || []).map((t: any) => {
+      const list = groupedMsgs.get(Number(t.id)) || [];
+      if (list.length === 0) {
+        if (t.message) {
+          list.push({
+            id: `init-${t.id}`,
+            ticket_id: t.id,
+            sender_role: "user",
+            sender_id: t.user_id,
+            body: t.message,
+            created_at: t.created_at,
+          });
+        }
+        if (t.reply) {
+          list.push({
+            id: `rep-${t.id}`,
+            ticket_id: t.id,
+            sender_role: "admin",
+            sender_id: null,
+            body: t.reply,
+            created_at: t.created_at,
+          });
+        }
+      }
+      return { ...t, messages: list };
+    });
+    const userSingleMap = new Map<number, any>();
+    for (const t of enrichedTickets) {
+      const uid = Number(t.user_id);
+      const msgs = Array.isArray(t.messages) ? t.messages : [];
+      if (!userSingleMap.has(uid)) {
+        userSingleMap.set(uid, { ...t, messages: [...msgs] });
+      } else {
+        const cur = userSingleMap.get(uid);
+        cur.messages = [...msgs, ...cur.messages];
+        if (!cur.subject && t.subject) cur.subject = t.subject;
+      }
+    }
+    const finalUserTickets = Array.from(userSingleMap.values());
+
+
     return NextResponse.json({
       authenticated: true,
       user: {
@@ -280,7 +344,7 @@ export async function GET(req: NextRequest) {
         ...(Array.isArray(l2Rows) ? l2Rows : []).map((r: any) => ({ ...r, level: 2, sponsor: r.sponsor_username || r.referred_by || '' })),
         ...(Array.isArray(l3Rows) ? l3Rows : []).map((r: any) => ({ ...r, level: 3, sponsor: r.sponsor_username || r.referred_by || '' })),
       ],
-      tickets: ticketRows,
+      tickets: finalUserTickets,
       locks: lockRows,
       activeBoost: await (async () => {
         try {

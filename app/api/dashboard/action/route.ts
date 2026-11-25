@@ -391,8 +391,90 @@ export async function POST(req: NextRequest) {
       const subject = String(payload?.subject || "").trim();
       const message = String(payload?.message || "").trim();
       if (!subject || !message) return NextResponse.json({ error: "Subject & message required." }, { status: 400 });
-      await pool.query("INSERT INTO ufx_support_tickets (user_id, subject, message) VALUES ($1,$2,$3)", [userId, subject, message]);
-      return NextResponse.json({ ok: true, message: "Support message sent." });
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS ufx_support_messages (
+          id SERIAL PRIMARY KEY,
+          ticket_id INTEGER NOT NULL,
+          sender_role VARCHAR(16) NOT NULL,
+          sender_id INTEGER,
+          body TEXT NOT NULL,
+          attachment_url TEXT,
+          created_at TIMESTAMP DEFAULT NOW()
+        )
+      `);
+
+      const existingRes = await pool.query(
+        "SELECT id, subject, status FROM ufx_support_tickets WHERE user_id = $1 ORDER BY id DESC LIMIT 1",
+        [userId]
+      );
+
+      let targetTicketId: number;
+      if (existingRes.rows.length > 0) {
+        const cur = existingRes.rows[0];
+        targetTicketId = Number(cur.id);
+        const wasClosed =
+          String(cur.status || "").toLowerCase() === "closed" ||
+          String(cur.status || "").toLowerCase() === "resolved";
+        if (wasClosed) {
+          await pool.query(
+            "INSERT INTO ufx_support_messages (ticket_id, sender_role, sender_id, body) VALUES ($1, 'system', NULL, 'Case reopened')",
+            [targetTicketId]
+          );
+        }
+        await pool.query(
+          "UPDATE ufx_support_tickets SET subject = $1, message = $2, status = 'Open' WHERE id = $3",
+          [subject || cur.subject || "Live Support", message, targetTicketId]
+        );
+      } else {
+        const ins = await pool.query(
+          "INSERT INTO ufx_support_tickets (user_id, subject, message, status) VALUES ($1,$2,$3,'Open') RETURNING id",
+          [userId, subject, message]
+        );
+        targetTicketId = Number(ins.rows?.[0]?.id);
+      }
+
+      if (targetTicketId) {
+        await pool.query(
+          "INSERT INTO ufx_support_messages (ticket_id, sender_role, sender_id, body) VALUES ($1, 'user', $2, $3)",
+          [targetTicketId, userId, message]
+        );
+      }
+      return NextResponse.json({ ok: true, message: "Live support chat updated.", ticketId: targetTicketId });
+    }
+
+    if (action === "send_chat_message") {
+      const ticketId = Number(payload?.ticketId);
+      const bodyMsg = String(payload?.message || "").trim();
+      const attachUrl = String(payload?.attachmentUrl || "").trim();
+      if (!ticketId || (!bodyMsg && !attachUrl)) {
+        return NextResponse.json({ error: "Chat message or screenshot is required." }, { status: 400 });
+      }
+      const tCheck = await pool.query(
+        "SELECT id, user_id, status FROM ufx_support_tickets WHERE id = $1 AND user_id = $2",
+        [ticketId, userId]
+      );
+      if (!tCheck.rows.length) {
+        return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
+      }
+      if (String(tCheck.rows[0].status || "").toLowerCase() === "closed") {
+        return NextResponse.json({ error: "Case resolved. This chat is closed." }, { status: 400 });
+      }
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS ufx_support_messages (
+          id SERIAL PRIMARY KEY,
+          ticket_id INTEGER NOT NULL,
+          sender_role VARCHAR(16) NOT NULL,
+          sender_id INTEGER,
+          body TEXT NOT NULL,
+          attachment_url TEXT,
+          created_at TIMESTAMP DEFAULT NOW()
+        )
+      `);
+      await pool.query(
+        "INSERT INTO ufx_support_messages (ticket_id, sender_role, sender_id, body, attachment_url) VALUES ($1, 'user', $2, $3, $4)",
+        [ticketId, userId, bodyMsg || "Screenshot", attachUrl || null]
+      );
+      return NextResponse.json({ ok: true, message: "Message sent." });
     }
 
         if (action === "activate_signal_boost") {

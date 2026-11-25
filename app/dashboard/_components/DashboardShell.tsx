@@ -517,6 +517,11 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   const [compoundTerm, setCompoundTerm] = useState(30);
   const [ticketSubject, setTicketSubject] = useState("");
   const [ticketMessage, setTicketMessage] = useState("");
+  const [activeChatTicketId, setActiveChatTicketId] = useState<number | null>(null);
+  const [liveChatInput, setLiveChatInput] = useState("");
+  const [sendingLiveChat, setSendingLiveChat] = useState(false);
+  const [floatingChatImage, setFloatingChatImage] = useState<string>("");
+  const [chatMinimized, setChatMinimized] = useState(false);
 
   const [emailCodeSent, setEmailCodeSent] = useState(false);
   const [emailOtp, setEmailOtp] = useState("");
@@ -4405,49 +4410,580 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
             })()}
 
             {activeTab === "profile" && (
-            <div className="space-y-6">
-              <div><h2 className="text-2xl font-extrabold text-white">Profile</h2><p className="text-xs text-slate-400 mt-0.5">Manage your personal information and security.</p></div>
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-                <div className="ufx-card rounded-2xl p-6 flex flex-col items-center text-center space-y-3">
-                  <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-[#F5A623] to-[#C87D0A] text-[#07090F] font-black text-3xl flex items-center justify-center">{initials}</div>
-                  <h3 className="text-lg font-extrabold text-white">{user.full_name}</h3>
-                  <p className="text-xs text-slate-400">@{user.username}</p>
-                  <p className="text-xs text-slate-300">✉ {user.email}</p>
-                  <p className="text-xs text-slate-300">🛡 Referral code: <strong className="text-[#F5A623]">{user.referral_code}</strong></p>
-                </div>
-                <div className="lg:col-span-2 ufx-card rounded-2xl p-6 space-y-4">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-white">👤 PERSONAL INFORMATION</h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <input value={profileFullName} onChange={(e) => setProfileFullName(e.target.value)} placeholder="Full Name" className="px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs text-white" />
-                    <input value={profilePhone} onChange={(e) => setProfilePhone(e.target.value)} placeholder="Phone Number" className="px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs text-white" />
-                    <input value={profileCountry} onChange={(e) => setProfileCountry(e.target.value)} placeholder="Country" className="px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs text-white" />
-                    <input readOnly value={user.email} className="px-3.5 py-2.5 rounded-xl bg-[#090D16]/60 border border-white/10 text-xs text-slate-400" />
-                  </div>
-                  <button onClick={() => runAction("update_profile", { fullName: profileFullName, phone: profilePhone, country: profileCountry })} className="ufx-gold-btn px-5 py-2.5 rounded-xl text-xs">💾 Save Changes</button>
-                </div>
-              </div>
-            </div>
-          )}
+                            <div className="space-y-6">
+                              <div>
+                                <h2 className="text-2xl font-extrabold text-white">Profile</h2>
+                                <p className="text-xs text-slate-400 mt-0.5">Manage your personal information and security.</p>
+                              </div>
 
-          {activeTab === "support" && (
-            <div className="space-y-6">
-              <div className="flex items-center justify-between">
-                <div><h2 className="text-2xl font-extrabold text-white">Support</h2><p className="text-xs text-slate-400 mt-0.5">Chat with our team or browse the FAQ.</p></div>
-                <button onClick={() => setTicketModal(true)} className="ufx-gold-btn px-4 py-2.5 rounded-xl text-xs">+ New message</button>
-              </div>
-              <div className="ufx-card rounded-2xl p-6 space-y-3">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-white">❓ FREQUENTLY ASKED QUESTIONS</h3>
-                {FAQ_ITEMS.map((item, idx) => (
-                  <div key={item.q} className="rounded-xl bg-[#090D16] border border-white/[0.07] overflow-hidden">
-                    <button onClick={() => setOpenFaqIdx(openFaqIdx === idx ? null : idx)} className="w-full px-4 py-3.5 text-left text-xs md:text-sm font-semibold text-white flex justify-between">
-                      <span>{item.q}</span><span className="text-[#F5A623]">{openFaqIdx === idx ? "▴" : "▾"}</span>
-                    </button>
-                    {openFaqIdx === idx && <div className="px-4 pb-4 text-xs text-slate-300 border-t border-white/5 pt-3">{item.a}</div>}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+                              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+                                <div className="ufx-card rounded-2xl p-6 flex flex-col items-center text-center space-y-4">
+                                  <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-[#F5A623] to-[#C87D0F] text-[#07090F] font-black text-3xl flex items-center justify-center shadow-lg">
+                                    {initials}
+                                  </div>
+                                  <div>
+                                    <h3 className="text-lg font-extrabold text-white">{profileFullName || user.full_name}</h3>
+                                    <p className="text-xs text-slate-400 mt-0.5">@{user.username}</p>
+                                  </div>
+                                  <span className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-400/30">
+                                    {String(user.kyc_status || "Pending")}
+                                  </span>
+
+                                  <div className="w-full pt-2 border-t border-white/10 space-y-2.5 text-left text-xs text-slate-300">
+                                    <div className="flex items-center gap-2.5 truncate">
+                                      <span className="text-[#F5A623]">✉</span>
+                                      <span className="truncate">{user.email}</span>
+                                    </div>
+                                    <div className="flex items-center gap-2.5">
+                                      <span className="text-[#F5A623]">📞</span>
+                                      <span>{profilePhone || user.phone || "—"}</span>
+                                    </div>
+                                    <div className="flex items-center gap-2.5">
+                                      <span className="text-[#F5A623]">🌐</span>
+                                      <span>{profileCountry || user.country || "—"}</span>
+                                    </div>
+                                    <div className="flex items-center gap-2.5">
+                                      <span className="text-[#F5A623]">📅</span>
+                                      <span>
+                                        Investor since{" "}
+                                        {user.created_at
+                                          ? new Date(user.created_at).toLocaleDateString("en-US", {
+                                              month: "short",
+                                              day: "numeric",
+                                              year: "numeric",
+                                            })
+                                          : "Nov 17, 2026"}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center gap-2.5">
+                                      <span className="text-[#F5A623]">🛡</span>
+                                      <span>
+                                        Referral code: <strong className="text-[#F5A623]">{user.referral_code}</strong>
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="lg:col-span-2 space-y-6">
+                                  <div className="ufx-card rounded-2xl p-6 space-y-5">
+                                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-white flex items-center gap-2">
+                                      <span className="text-[#F5A623]">👤</span> PERSONAL INFORMATION
+                                    </h3>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                      <div className="space-y-1.5">
+                                        <label className="block text-xs font-semibold text-slate-300">Full Name</label>
+                                        <input
+                                          value={profileFullName}
+                                          onChange={(e) => setProfileFullName(e.target.value)}
+                                          placeholder="Full Name"
+                                          className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs text-white"
+                                        />
+                                      </div>
+
+                                      <div className="space-y-1.5">
+                                        <label className="block text-xs font-semibold text-slate-300">Phone Number</label>
+                                        <input
+                                          value={profilePhone}
+                                          onChange={(e) => setProfilePhone(e.target.value)}
+                                          placeholder="Phone Number"
+                                          className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs text-white"
+                                        />
+                                      </div>
+
+                                      <div className="space-y-1.5">
+                                        <label className="block text-xs font-semibold text-slate-300">Country</label>
+                                        <input
+                                          value={profileCountry}
+                                          onChange={(e) => setProfileCountry(e.target.value)}
+                                          placeholder="Country"
+                                          className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs text-white"
+                                        />
+                                      </div>
+
+                                      <div className="space-y-1.5">
+                                        <label className="block text-xs font-semibold text-slate-300">Email (locked)</label>
+                                        <input
+                                          readOnly
+                                          value={user.email}
+                                          className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16]/70 border border-white/10 text-xs text-slate-400 cursor-not-allowed"
+                                        />
+                                      </div>
+                                    </div>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => runAction("update_profile", { fullName: profileFullName, phone: profilePhone, country: profileCountry })}
+                                      className="ufx-gold-btn px-5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+                                    >
+                                      <span>💾</span> Save Changes
+                                    </button>
+                                  </div>
+
+                                  <div className="ufx-card rounded-2xl p-6 space-y-4">
+                                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-white flex items-center gap-2">
+                                      <span className="text-[#F5A623]">🛡</span> SECURITY
+                                    </h3>
+                                    <p className="text-xs text-slate-400 leading-relaxed">
+                                      Your password, email, withdrawal addresses and PIN are protected by an email verification code. Manage them from Settings.
+                                    </p>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => setActiveTab("settings")}
+                                        className="px-4 py-3 rounded-xl bg-[#090D16] hover:bg-[#0D1322] border border-white/10 hover:border-[#F5A623]/40 text-xs font-semibold text-slate-200 flex items-center gap-2.5 text-left transition cursor-pointer"
+                                      >
+                                        <span className="text-[#F5A623]">🔑</span> Change password
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        onClick={() => setActiveTab("settings")}
+                                        className="px-4 py-3 rounded-xl bg-[#090D16] hover:bg-[#0D1322] border border-white/10 hover:border-[#F5A623]/40 text-xs font-semibold text-slate-200 flex items-center gap-2.5 text-left transition cursor-pointer"
+                                      >
+                                        <span className="text-[#F5A623]">✉</span> Change email
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        onClick={() => setActiveTab("settings")}
+                                        className="px-4 py-3 rounded-xl bg-[#090D16] hover:bg-[#0D1322] border border-white/10 hover:border-[#F5A623]/40 text-xs font-semibold text-slate-200 flex items-center gap-2.5 text-left transition cursor-pointer"
+                                      >
+                                        <span className="text-[#F5A623]">🌐</span> Withdrawal addresses
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        onClick={() => setActiveTab("settings")}
+                                        className="px-4 py-3 rounded-xl bg-[#090D16] hover:bg-[#0D1322] border border-white/10 hover:border-[#F5A623]/40 text-xs font-semibold text-slate-200 flex items-center gap-2.5 text-left transition cursor-pointer"
+                                      >
+                                        <span className="text-[#F5A623]">🔒</span> Withdrawal PIN
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+
+          {activeTab === "support" && (() => {
+                            const list = Array.isArray(tickets) ? tickets : [];
+                            const activeTicket =
+                              list.find((t: any) => Number(t?.id) === Number(activeChatTicketId)) || null;
+                            const isClosed =
+                              String(activeTicket?.status || "").toLowerCase() === "closed" ||
+                              String(activeTicket?.status || "").toLowerCase() === "resolved";
+                            const threadMsgs = Array.isArray(activeTicket?.messages) ? activeTicket.messages : [];
+
+                            const handleSendLiveMessage = async () => {
+                              const text = liveChatInput.trim();
+                              if (!activeTicket || (!text && !floatingChatImage) || isClosed || sendingLiveChat) return;
+                              setSendingLiveChat(true);
+                              try {
+                                const res = await fetch("/api/dashboard/action", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  credentials: "include",
+                                  body: JSON.stringify({
+                                    action: "send_chat_message",
+                                    ticketId: Number(activeTicket.id),
+                                    message: text,
+                                      attachmentUrl: floatingChatImage || "",
+                                  }),
+                                });
+                                const json = await res.json();
+                                if (!res.ok) {
+                                  setToast({ type: "error", text: json?.error || "Could not send message." });
+                                  return;
+                                }
+                                setLiveChatInput("");
+                                    setFloatingChatImage("");
+                                try {
+                                  const rDash = await fetch("/api/dashboard", { cache: "no-store", credentials: "include" });
+                                  const jDash = await rDash.json();
+                                  if (rDash.ok && Array.isArray(jDash?.tickets)) {
+                                    setTickets(jDash.tickets);
+                                  }
+                                } catch {}
+                              } catch {
+                                setToast({ type: "error", text: "Network error sending message." });
+                              } finally {
+                                setSendingLiveChat(false);
+                              }
+                            };
+
+                            return (
+                              <div className="space-y-6">
+                                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                                  <div>
+                                    <h2 className="text-2xl font-extrabold text-white">Support</h2>
+                                    <p className="text-xs text-slate-400 mt-0.5">Chat with our team or browse the FAQ.</p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setChatMinimized(false);
+                                      setTicketModal(true);
+                                    }}
+                                    className="ufx-gold-btn px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer self-start sm:self-auto"
+                                  >
+                                    <span>+</span> New message
+                                  </button>
+                                </div>
+
+                                <div className="ufx-card rounded-2xl p-6 space-y-6">
+                                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-white flex items-center gap-2">
+                                    <span className="text-[#F5A623]">💬</span> YOUR CONVERSATIONS
+                                  </h3>
+
+                                  {list.length > 0 ? (
+                                    <div className="space-y-3">
+                                      {list.map((t: any, idx: number) => {
+                                        const closedItem =
+                                          String(t?.status || "").toLowerCase() === "closed" ||
+                                          String(t?.status || "").toLowerCase() === "resolved";
+                                        const isSelected = activeTicket && Number(activeTicket.id) === Number(t.id);
+                                        const latestMsg =
+                                          Array.isArray(t?.messages) && t.messages.length > 0
+                                            ? t.messages[t.messages.length - 1]?.body
+                                            : (t?.message || "");
+                                        return (
+                                          <button
+                                            key={t?.id ?? idx}
+                                            type="button"
+                                            onClick={() => {
+                                              setActiveChatTicketId(Number(t.id));
+                                              setChatMinimized(false);
+                                            }}
+                                            className={`w-full text-left rounded-xl bg-[#090D16] hover:bg-[#0D1322] border p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 transition cursor-pointer ${
+                                              isSelected ? "border-[#F5A623]" : "border-white/10 hover:border-[#F5A623]/40"
+                                            }`}
+                                          >
+                                            <div>
+                                              <p className="text-xs font-bold text-white">{t?.subject || `Ticket #${t?.id ?? idx + 1}`}</p>
+                                              <p className="text-xs text-slate-400 mt-0.5 line-clamp-1">
+                                                {closedItem ? "Case resolved" : latestMsg}
+                                              </p>
+                                            </div>
+                                            <span
+                                              className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold border self-start sm:self-center ${
+                                                closedItem
+                                                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                                                  : "bg-[#F5A623]/15 text-[#F5A623] border-[#F5A623]/30"
+                                              }`}
+                                            >
+                                              {closedItem ? "Closed" : String(t?.status || "Open")}
+                                            </span>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  ) : (
+                                    <div className="py-12 px-4 flex flex-col items-center justify-center text-center space-y-3">
+                                      <div className="w-12 h-12 rounded-2xl bg-[#F5A623]/10 border border-[#F5A623]/25 text-[#F5A623] flex items-center justify-center text-lg">
+                                        💬
+                                      </div>
+                                      <div>
+                                        <p className="text-sm font-bold text-white">No messages yet</p>
+                                        <p className="text-xs text-slate-400 mt-1">Send us a message and we&apos;ll reply here.</p>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setChatMinimized(false);
+                                          setTicketModal(true);
+                                        }}
+                                        className="ufx-gold-btn mt-1 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                                      >
+                                        <span>+</span> New message
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                  <div className="ufx-card rounded-2xl p-5 space-y-3">
+                                    <div className="w-10 h-10 rounded-xl bg-[#F5A623]/10 border border-[#F5A623]/25 text-[#F5A623] flex items-center justify-center text-sm">
+                                      ✉
+                                    </div>
+                                    <div>
+                                      <h4 className="text-sm font-bold text-white">Email</h4>
+                                      <p className="text-xs text-slate-400 mt-0.5">support@ultimaxfx.com</p>
+                                    </div>
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setChatMinimized(false);
+                                      if (list.length > 0 && !activeTicket) {
+                                        setActiveChatTicketId(Number(list[0].id));
+                                      } else if (list.length === 0) {
+                                        setTicketModal(true);
+                                      }
+                                    }}
+                                    className="ufx-card rounded-2xl p-5 space-y-3 text-left hover:border-[#F5A623]/40 transition cursor-pointer"
+                                  >
+                                    <div className="w-10 h-10 rounded-xl bg-[#F5A623]/10 border border-[#F5A623]/25 text-[#F5A623] flex items-center justify-center text-sm">
+                                      💬
+                                    </div>
+                                    <div>
+                                      <h4 className="text-sm font-bold text-white">In-app chat</h4>
+                                      <p className="text-xs text-slate-400 mt-0.5">Replies within 24h</p>
+                                    </div>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => setOpenFaqIdx((prev: number | null) => (prev === null ? 0 : prev))}
+                                    className="ufx-card rounded-2xl p-5 space-y-3 text-left hover:border-[#F5A623]/40 transition cursor-pointer"
+                                  >
+                                    <div className="w-10 h-10 rounded-xl bg-[#F5A623]/10 border border-[#F5A623]/25 text-[#F5A623] flex items-center justify-center text-sm">
+                                      🛟
+                                    </div>
+                                    <div>
+                                      <h4 className="text-sm font-bold text-white">Help centre</h4>
+                                      <p className="text-xs text-slate-400 mt-0.5">Guides &amp; tutorials</p>
+                                    </div>
+                                  </button>
+                                </div>
+
+                                <div className="ufx-card rounded-2xl p-6 space-y-3">
+                                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-white flex items-center gap-2">
+                                    <span className="text-[#F5A623]">?</span> FREQUENTLY ASKED QUESTIONS
+                                  </h3>
+                                  {FAQ_ITEMS.map((item, idx) => (
+                                    <div key={item.q} className="rounded-xl bg-[#090D16] border border-white/[0.07] overflow-hidden">
+                                      <button
+                                        type="button"
+                                        onClick={() => setOpenFaqIdx(openFaqIdx === idx ? null : idx)}
+                                        className="w-full px-4 py-3.5 text-left text-xs md:text-sm font-semibold text-white flex justify-between items-center cursor-pointer"
+                                      >
+                                        <span>{item.q}</span>
+                                        <span className="text-[#F5A623] ml-3">{openFaqIdx === idx ? "−" : "⌄"}</span>
+                                      </button>
+                                      {openFaqIdx === idx && (
+                                        <div className="px-4 pb-3.5 text-xs text-slate-300 border-t border-white/5 pt-2.5">
+                                          {item.a}
+                                        </div>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+
+                                {activeTicket && (
+                                  <div className="fixed bottom-5 right-5 z-50 w-[calc(100vw-2.5rem)] max-w-[390px] rounded-2xl bg-[#0B0F1A] border border-[#F5A623]/35 shadow-[0_20px_60px_rgba(0,0,0,0.75)] overflow-hidden flex flex-col" onClick={() => { if (chatMinimized) setChatMinimized(false); }}>
+                                    <div className="px-4 py-3 bg-gradient-to-r from-[#111726] to-[#0B0F1A] border-b border-white/10 flex items-center justify-between gap-2">
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#F5A623] to-[#C87D0F] text-[#07090F] font-black text-xs flex items-center justify-center shrink-0">
+                                          UFX
+                                        </div>
+                                        <div className="cursor-pointer min-w-0" onClick={() => setChatMinimized(false)}>
+                                          <p className="text-xs font-extrabold text-white truncate">
+                                            {activeTicket?.subject || "Live Support"}
+                                          </p>
+                                          <p className="text-[10px] text-emerald-400 flex items-center gap-1.5 truncate">
+                                            <span className={`w-1.5 h-1.5 rounded-full ${isClosed ? "bg-slate-400" : "bg-emerald-400"}`} />
+                                            <span>
+                                              {isClosed
+                                                ? "Case resolved · Chat closed"
+                                                : "UltimaxFx Support · Online"}
+                                            </span>
+                                          </p>
+                                        </div>
+                                      </div>
+
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        <span
+                                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                            isClosed
+                                              ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                                              : "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                                          }`}
+                                        >
+                                          {isClosed ? "Closed" : "Open"}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() => setChatMinimized((m) => !m)}
+                                          className="w-7 h-7 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white flex items-center justify-center text-xs cursor-pointer"
+                                          title={chatMinimized ? "Expand chat" : "Minimize chat"}
+                                        >
+                                          {chatMinimized ? "▢" : "—"}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setActiveChatTicketId(null);
+                                            setChatMinimized(false);
+                                          }}
+                                          className="w-7 h-7 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white flex items-center justify-center text-xs cursor-pointer"
+                                          title="Close chat box"
+                                        >
+                                          ✕
+                                        </button>
+                                      </div>
+                                    </div>
+
+                                    {!chatMinimized && (
+                                      <>
+                                        <div className="h-[310px] p-4 space-y-2.5 overflow-y-auto bg-[#070A12]/85">
+                                          <div className="flex justify-center">
+                                            <span className="px-2.5 py-0.5 rounded-full bg-white/5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                              TODAY
+                                            </span>
+                                          </div>
+
+                                          {threadMsgs.map((m: any, idx: number) => {
+                                            const role = String(m?.sender_role || "user").toLowerCase();
+                                            const timeStr = m?.created_at
+                                              ? new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                                              : "";
+                                            if (role === "system") {
+                                              return (
+                                                <div key={m?.id ?? idx} className="my-2 flex justify-center">
+                                                  <div className="px-3.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-bold text-emerald-300">
+                                                    ✓ {m?.body || "Case resolved"}
+                                                  </div>
+                                                </div>
+                                              );
+                                            }
+                                            if (role === "admin") {
+                                              return (
+                                                <div key={m?.id ?? idx} className="flex justify-start">
+                                                  <div className="max-w-[82%] rounded-2xl rounded-bl-sm bg-[#121929] border border-white/10 px-3.5 py-2 text-xs text-slate-100 space-y-0.5">
+                                                    <p className="text-[10px] font-bold text-[#F5A623]">Admin Support</p>
+                                                    {m?.attachment_url ? (
+                                      <a href={String(m.attachment_url)} target="_blank" rel="noreferrer" className="block mb-1.5">
+                                        <img src={String(m.attachment_url)} alt="Chat attachment" className="max-h-48 rounded-lg border border-white/15 object-contain bg-black/30" />
+                                      </a>
+                                    ) : null}
+                                    {m?.body && m?.body !== "Screenshot" ? (
+                                      <p className="whitespace-pre-wrap leading-relaxed">{m?.body}</p>
+                                    ) : null}
+                                                    {timeStr && <p className="text-[9px] text-slate-400 text-right">{timeStr}</p>}
+                                                  </div>
+                                                </div>
+                                              );
+                                            }
+                                            return (
+                                              <div key={m?.id ?? idx} className="flex justify-end">
+                                                <div className="max-w-[82%] rounded-2xl rounded-br-sm bg-gradient-to-r from-[#F5A623] to-[#E08E10] text-[#07090F] px-3.5 py-2 text-xs font-semibold space-y-0.5 shadow">
+                                                  {m?.attachment_url ? (
+                                      <a href={String(m.attachment_url)} target="_blank" rel="noreferrer" className="block mb-1.5">
+                                        <img src={String(m.attachment_url)} alt="Chat attachment" className="max-h-48 rounded-lg border border-white/15 object-contain bg-black/30" />
+                                      </a>
+                                    ) : null}
+                                    {m?.body && m?.body !== "Screenshot" ? (
+                                      <p className="whitespace-pre-wrap leading-relaxed">{m?.body}</p>
+                                    ) : null}
+                                                  <p className="text-[9px] text-[#07090F]/80 text-right font-bold">
+                                                    {timeStr} ✓
+                                                  </p>
+                                                </div>
+                                              </div>
+                                            );
+                                          })}
+
+                                          {isClosed && !threadMsgs.some((m: any) => String(m?.sender_role) === "system") && (
+                                            <div className="my-2 flex justify-center">
+                                              <div className="px-3.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-bold text-emerald-300">
+                                                ✓ Case resolved
+                                              </div>
+                                            </div>
+                                          )}
+                                        </div>
+
+                                        <div className="p-3 bg-[#090D16] border-t border-white/10">
+                                          {isClosed ? (
+                                            <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-3 py-2.5 text-center text-[11px] font-bold text-emerald-300">
+                                              Case resolved — This live chat is closed.
+                                            </div>
+                                          ) : (
+                                            <div className="space-y-1">
+                                              <div className="flex items-center gap-2 rounded-xl bg-[#0D1322] border border-white/15 px-3 py-1.5 focus-within:border-[#F5A623]/60">
+                                                <div className="flex-1 flex flex-col gap-1.5 min-w-0">
+                                            {floatingChatImage && (
+                                              <div className="flex items-center justify-between gap-2 rounded-lg bg-[#090D16] border border-[#F5A623]/30 px-2.5 py-1.5">
+                                                <div className="flex items-center gap-2 min-w-0">
+                                                  <img src={floatingChatImage} alt="Selected file" className="w-8 h-8 rounded object-cover border border-white/10" />
+                                                  <span className="text-[11px] text-slate-300 truncate">Screenshot / file attached</span>
+                                                </div>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => setFloatingChatImage("")}
+                                                  className="text-xs text-rose-300 hover:text-rose-200 font-bold px-1.5 cursor-pointer"
+                                                >
+                                                  ✕
+                                                </button>
+                                              </div>
+                                            )}
+                                            <div className="flex items-center gap-2">
+                                              <label
+                                                className="px-2.5 py-1.5 rounded-lg bg-[#090D16] hover:bg-[#111827] border border-white/15 text-[11px] font-bold text-slate-200 cursor-pointer inline-flex items-center gap-1 shrink-0"
+                                                title="Attach screenshot or image"
+                                              >
+                                                <span>📎</span>
+                                                <span>File</span>
+                                                <input
+                                                  type="file"
+                                                  accept="image/*"
+                                                  className="hidden"
+                                                  onChange={(e) => {
+                                                    const f = e.target.files?.[0];
+                                                    if (!f) return;
+                                                    if (f.size > 2600000) {
+                                                      setToast({ type: "error", text: "Image must be under 2.5 MB." });
+                                                      return;
+                                                    }
+                                                    const r = new FileReader();
+                                                    r.onload = () => {
+                                                      if (typeof r.result === "string") setFloatingChatImage(r.result);
+                                                    };
+                                                    r.readAsDataURL(f);
+                                                    e.target.value = "";
+                                                  }}
+                                                />
+                                              </label>
+                                              <textarea
+                                                  rows={1}
+                                                  value={liveChatInput}
+                                                  onChange={(e) => setLiveChatInput(e.target.value)}
+                                                  onKeyDown={(e) => {
+                                                    if (e.key === "Enter" && !e.shiftKey) {
+                                                      e.preventDefault();
+                                                      handleSendLiveMessage();
+                                                    }
+                                                  }}
+                                                  placeholder="Type a message..."
+                                                  className="flex-1 bg-transparent text-xs text-white placeholder:text-slate-500 resize-none focus:outline-none py-1"
+                                                />
+                                            </div>
+                                          </div>
+                                                <button
+                                                  type="button"
+                                                  disabled={sendingLiveChat || (!liveChatInput.trim() && !floatingChatImage)}
+                                                  onClick={handleSendLiveMessage}
+                                                  className="w-7 h-7 rounded-full bg-[#F5A623] text-[#07090F] font-black text-xs flex items-center justify-center cursor-pointer disabled:opacity-40"
+                                                  title="Send message"
+                                                >
+                                                  ➤
+                                                </button>
+                                              </div>
+                                              <p className="text-[10px] text-slate-500">
+                                                Enter to send · Shift+Enter for a new line
+                                              </p>
+                                            </div>
+                                          )}
+                                        </div>
+                                      </>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
 
           {activeTab === "settings" && (() => {
             const lockedWallet = String(user.withdrawal_wallet || "").trim();
