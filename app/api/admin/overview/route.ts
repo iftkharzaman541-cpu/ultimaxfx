@@ -1,7 +1,11 @@
-import { NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/adminAuth";
+import { NextRequest, NextResponse } from "next/server";
 import { getPool, ensureAdminSchema } from "../_db";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const authErr = await requireAdmin(req);
+  if (authErr) return authErr;
+
   try {
     const pool = getPool();
     await ensureAdminSchema(pool);

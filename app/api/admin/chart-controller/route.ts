@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/adminAuth";
 import { NextRequest, NextResponse } from "next/server";
 import { ensureAdminSchema, getPool } from "@/app/api/admin/_db";
 
@@ -41,7 +42,10 @@ function normalizeTimes(raw: unknown): string[] {
   });
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const authErr = await requireAdmin(req);
+  if (authErr) return authErr;
+
   try {
     const pool = getPool();
     await ensureTable(pool);
@@ -55,6 +59,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const authErr = await requireAdmin(req);
+  if (authErr) return authErr;
+
   try {
     const body = await req.json();
     const action = String(body?.action || "start");

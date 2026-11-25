@@ -1,8 +1,12 @@
+import { requireAdmin } from "@/lib/adminAuth";
 import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "../_db";
 import { BUILDER_RANKS, ensureBuilderSchema, evaluateAndSyncUserBuilderRank, getKarachiNowParts, sendBuilderNotification } from "@/lib/_builder";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const authErr = await requireAdmin(req);
+  if (authErr) return authErr;
+
   try {
     await ensureBuilderSchema();
     const { isSunday, weekKey } = getKarachiNowParts();
@@ -40,6 +44,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const authErr = await requireAdmin(req);
+  if (authErr) return authErr;
+
   try {
     await ensureBuilderSchema();
     const body = await req.json().catch(() => ({}));

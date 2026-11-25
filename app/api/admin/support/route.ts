@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/adminAuth";
 import { NextRequest, NextResponse } from "next/server";
 import { getPool, ensureAdminSchema } from "../_db";
 
@@ -35,7 +36,10 @@ async function ensureSupportTables(pool: any) {
   `);
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const authErr = await requireAdmin(req);
+  if (authErr) return authErr;
+
   try {
     const pool = getPool();
     await ensureAdminSchema(pool);
@@ -135,6 +139,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const authErr = await requireAdmin(req);
+  if (authErr) return authErr;
+
   try {
     const bodyJson = await req.json();
     const idNum = Number(bodyJson?.ticketId);

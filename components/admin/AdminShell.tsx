@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useRouter } from "next/navigation";
 import {
   AdminPageId,
   AdminPayload,
@@ -39,6 +40,7 @@ export default function AdminShell({
   }) => React.ReactNode;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [data, setData] = useState<AdminPayload>(EMPTY_ADMIN_PAYLOAD);
   const [loading, setLoading] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -71,10 +73,86 @@ export default function AdminShell({
     }
   }, [notify]);
 
+  const [authChecked, setAuthChecked] = useState(false);
+  const [isAdminAuthed, setIsAdminAuthed] = useState(false);
+  const [adminEmail, setAdminEmail] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginError, setLoginError] = useState("");
+
+  const checkAdminAuth = useCallback(async () => {
+    try {
+      const res = await fetch("/api/auth/admin-session", { cache: "no-store" });
+      if (res.ok) {
+        setIsAdminAuthed(true);
+      } else {
+        setIsAdminAuthed(false);
+      }
+    } catch {
+      setIsAdminAuthed(false);
+    } finally {
+      setAuthChecked(true);
+    }
+  }, []);
+
   useEffect(() => {
+    checkAdminAuth();
+  }, [checkAdminAuth]);
+
+  const handleAdminLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginBusy(true);
+    setLoginError("");
+    try {
+      const res = await fetch("/api/auth/admin-login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: adminEmail, password: adminPassword }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setLoginError(json?.error || "Invalid admin credentials.");
+        return;
+      }
+      setIsAdminAuthed(true);
+      setAdminPassword("");
+      setLoading(true);
+      await refresh();
+    } catch {
+      setLoginError("Network error while signing in.");
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  const handleAdminLogout = async (e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    try {
+      await fetch("/api/auth/admin-logout", {
+        method: "POST",
+        cache: "no-store",
+        credentials: "include",
+      });
+    } catch {}
+    setIsAdminAuthed(false);
+    setAuthChecked(true);
+    setLoading(false);
+    setData(EMPTY_ADMIN_PAYLOAD);
+    if (typeof window !== "undefined") {
+      window.location.replace("/admin");
+    } else {
+      router.replace("/admin");
+    }
+  };
+
+  useEffect(() => {
+    if (!isAdminAuthed) return;
     refresh();
     const interval = setInterval(() => {
-      if (typeof document === "undefined" || document.visibilityState === "visible") {
+      if (isAdminAuthed && (typeof document === "undefined" || document.visibilityState === "visible")) {
         refresh({ silent: true });
       }
     }, 15000);
@@ -170,6 +248,17 @@ export default function AdminShell({
           >
             <span>← Back to User App</span>
           </Link>
+        </div>
+        <div className="p-3 border-t border-white/10">
+          <button
+            type="button"
+            onClick={(e) => {
+              void handleAdminLogout(e);
+            }}
+            className="w-full px-3.5 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-xs font-bold text-rose-300 transition-colors cursor-pointer"
+          >
+            Sign Out Admin
+          </button>
         </div>
       </aside>
 
