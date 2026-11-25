@@ -4148,112 +4148,139 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
           })()}
 
           {activeTab === "verification" && (() => {
-            const kycNorm = String(user.kyc_status || "Unverified");
-            const isVerified = kycNorm.toLowerCase() === "verified";
-            const isPending = kycNorm.toLowerCase() === "pending";
-            const isLocked = isVerified || isPending;
-            return (
-              <div className="space-y-6 transition-all duration-300">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight">Account Verification</h2>
-                    <p className="text-xs md:text-sm text-slate-400 mt-1">Verify your email and unique government ID to unlock full withdrawals.</p>
-                  </div>
-                  <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#101522] border border-[#F5A623]/30 text-xs font-semibold text-slate-200 self-start sm:self-auto">
-                    <span className={`w-2 h-2 rounded-full ${isVerified ? "bg-emerald-400" : isPending ? "bg-amber-400 animate-ping" : "bg-slate-400"}`} />
-                    <span>KYC Status: <strong className={isVerified ? "text-emerald-400" : isPending ? "text-[#F5A623]" : "text-slate-300"}>{kycNorm}</strong></span>
-                  </div>
-                </div>
+              const kycNorm = String(user.kyc_status || "Unverified");
+              const isVerified = kycNorm.toLowerCase() === "verified";
+              const isPending = kycNorm.toLowerCase() === "pending";
+              const isLocked = isVerified || isPending;
+              const isEmailDone = Boolean(user.email_verified);
+              const isKycDone = isVerified;
+              const stepsCompleted = (isEmailDone ? 1 : 0) + (isKycDone ? 1 : 0);
+              const progressPercent = stepsCompleted === 2 ? 100 : stepsCompleted === 1 ? 50 : 6;
 
-                {isPending && (
-                  <div className="rounded-2xl bg-gradient-to-r from-[#281C0B] via-[#17141A] to-[#101522] border border-[#F5A623]/50 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_10px_30px_rgba(245,166,35,0.12)] transition-all duration-300">
-                    <div className="flex items-start sm:items-center gap-3.5">
-                      <div className="w-11 h-11 rounded-xl bg-[#F5A623]/15 border border-[#F5A623]/40 flex items-center justify-center text-[#F5A623] text-lg shrink-0 animate-pulse">⏳</div>
-                      <div>
-                        <h3 className="text-sm md:text-base font-bold text-[#F5A623]">Verification Pending Admin Approval</h3>
-                        <p className="text-xs text-slate-300 mt-0.5">Your ID verification is under review. Re-submission is locked until admin updates your status.</p>
-                      </div>
+              return (
+                <div className="space-y-6 transition-all duration-300">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight">Account Verification</h2>
+                      <p className="text-xs md:text-sm text-slate-400 mt-1">Verify your email and unique government ID to unlock full withdrawals.</p>
                     </div>
-                    <span className="px-3.5 py-1.5 rounded-xl bg-[#F5A623]/15 border border-[#F5A623]/40 text-[#F5A623] text-xs font-extrabold uppercase tracking-wider shrink-0">Pending</span>
-                  </div>
-                )}
-
-                {isVerified && (
-                  <div className="rounded-2xl bg-gradient-to-r from-[#0B2219] via-[#0F1A18] to-[#101522] border border-emerald-500/45 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_10px_30px_rgba(16,185,129,0.14)] transition-all duration-300">
-                    <div className="flex items-start sm:items-center gap-3.5">
-                      <div className="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center text-emerald-400 text-lg shrink-0">✓</div>
-                      <div>
-                        <h3 className="text-sm md:text-base font-bold text-emerald-300">Account Identity Verified</h3>
-                        <p className="text-xs text-slate-300 mt-0.5">Your KYC is approved and permanently locked to this account. You cannot submit verification again.</p>
-                      </div>
+                    <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#101522] border border-[#F5A623]/30 text-xs font-semibold text-slate-200 self-start sm:self-auto">
+                      <span className={`w-2 h-2 rounded-full ${isVerified ? "bg-emerald-400" : isPending ? "bg-amber-400 animate-ping" : "bg-slate-400"}`} />
+                      <span>KYC Status: <strong className={isVerified ? "text-emerald-400" : isPending ? "text-[#F5A623]" : "text-slate-300"}>{kycNorm}</strong></span>
                     </div>
-                    <span className="px-3.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 text-xs font-extrabold uppercase tracking-wider shrink-0">Verified</span>
                   </div>
-                )}
 
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-                  <div className="ufx-card rounded-2xl p-6 md:p-7 min-h-[380px] flex flex-col justify-between space-y-5 transition-all duration-300">
-                    <div className="space-y-4">
-                      <div className="flex justify-between items-center pb-3 border-b border-white/[0.07]">
-                        <div className="flex items-center gap-2.5">
-                          <span className="w-9 h-9 rounded-xl bg-[#F5A623]/15 border border-[#F5A623]/30 flex items-center justify-center text-[#F5A623]">✉</span>
-                          <h3 className="text-sm md:text-base font-bold text-white">Email Verification</h3>
-                        </div>
-                        <span className={`px-3 py-1 rounded-full text-xs font-bold ${user.email_verified ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/35" : "bg-slate-800/90 text-slate-300 border border-white/10"}`}>
-                          {user.email_verified ? "Verified" : "Unverified"}
+                  {/* Verification In Progress Bar */}
+                  <div className="ufx-card rounded-2xl p-5 border border-[#F5A623]/20 space-y-3 transition-all duration-300">
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-3">
+                        <span className="w-10 h-10 rounded-xl bg-[#F5A623]/15 border border-[#F5A623]/35 flex items-center justify-center text-[#F5A623] text-base font-bold shrink-0">
+                          ✓
                         </span>
+                        <div>
+                          <div className="text-sm md:text-base font-bold text-white">Verification In Progress</div>
+                          <div className="text-xs text-slate-400">Complete both steps below to enable withdrawals.</div>
+                        </div>
                       </div>
-                      <p className="text-xs md:text-sm text-slate-300">Registered Email: <strong className="text-white font-mono">{user.email}</strong></p>
-                      <p className="text-xs text-slate-400 leading-relaxed">Confirm your email address with a one-time 6-digit security code for account alerts and withdrawal protection.</p>
+                      <span className="text-xs md:text-sm font-extrabold font-mono text-[#F5A623] shrink-0">
+                        {stepsCompleted}/2
+                      </span>
                     </div>
+                    <div className="w-full h-2.5 rounded-full bg-[#090D16] border border-white/10 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${stepsCompleted === 2 ? "bg-gradient-to-r from-emerald-500 to-emerald-400" : "bg-gradient-to-r from-[#F5A623] to-amber-300"}`}
+                        style={{ width: `${progressPercent}%` }}
+                      />
+                    </div>
+                  </div>
 
-                    <div className="pt-2">
-                      {!emailCodeSent ? (
-                        <button
-                          type="button"
-                          onClick={() => { setEmailCodeSent(true); notify("success", "6-digit verification code sent to your email."); }}
-                          className="ufx-gold-btn w-full sm:w-auto px-6 py-3 rounded-xl text-xs md:text-sm hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 cursor-pointer"
-                        >
-                          Send Code →
-                        </button>
-                      ) : (
-                        <div className="flex flex-wrap gap-2.5">
-                          <input
-                            maxLength={6}
-                            value={emailOtp}
-                            onChange={(e) => setEmailOtp(e.target.value)}
-                            placeholder="6-digit code"
-                            className="px-4 py-2.5 rounded-xl bg-[#090D16] border border-white/15 focus:border-[#F5A623] outline-none text-xs md:text-sm font-mono text-white w-44 transition-colors"
-                          />
+                  {isPending && (
+                    <div className="rounded-2xl bg-gradient-to-r from-[#281C0B] via-[#17141A] to-[#101522] border border-[#F5A623]/50 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_10px_30px_rgba(245,166,35,0.12)] transition-all duration-300">
+                      <div className="flex items-start sm:items-center gap-3.5">
+                        <div className="w-11 h-11 rounded-xl bg-[#F5A623]/15 border border-[#F5A623]/40 flex items-center justify-center text-[#F5A623] text-lg shrink-0 animate-pulse">⏳</div>
+                        <div>
+                          <h3 className="text-sm md:text-base font-bold text-[#F5A623]">Verification Pending Admin Approval</h3>
+                          <p className="text-xs text-slate-300 mt-0.5">Your ID verification is under review. Re-submission is locked until admin updates your status.</p>
+                        </div>
+                      </div>
+                      <span className="px-3.5 py-1.5 rounded-xl bg-[#F5A623]/15 border border-[#F5A623]/40 text-[#F5A623] text-xs font-extrabold uppercase tracking-wider shrink-0">Pending</span>
+                    </div>
+                  )}
+
+                  {isVerified && (
+                    <div className="rounded-2xl bg-gradient-to-r from-[#0B2219] via-[#0F1A18] to-[#101522] border border-emerald-500/45 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_10px_30px_rgba(16,185,129,0.14)] transition-all duration-300">
+                      <div className="flex items-start sm:items-center gap-3.5">
+                        <div className="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center text-emerald-400 text-lg shrink-0">✓</div>
+                        <div>
+                          <h3 className="text-sm md:text-base font-bold text-emerald-300">Account Identity Verified</h3>
+                          <p className="text-xs text-slate-300 mt-0.5">Your KYC is approved and permanently locked to this account. You cannot submit verification again.</p>
+                        </div>
+                      </div>
+                      <span className="px-3.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 text-xs font-extrabold uppercase tracking-wider shrink-0">Verified</span>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+                    <div className="ufx-card rounded-2xl p-6 md:p-7 min-h-[380px] flex flex-col justify-between space-y-5 transition-all duration-300">
+                      <div className="space-y-4">
+                        <div className="flex justify-between items-center pb-3 border-b border-white/[0.07]">
+                          <div className="flex items-center gap-2.5">
+                            <span className="w-9 h-9 rounded-xl bg-[#F5A623]/15 border border-[#F5A623]/30 flex items-center justify-center text-[#F5A623]">✉</span>
+                            <h3 className="text-sm md:text-base font-bold text-white">Email Verification</h3>
+                          </div>
+                          <span className={`px-3 py-1 rounded-full text-xs font-bold ${user.email_verified ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/35" : "bg-slate-800/90 text-slate-300 border border-white/10"}`}>
+                            {user.email_verified ? "Verified" : "Unverified"}
+                          </span>
+                        </div>
+                        <p className="text-xs md:text-sm text-slate-300">Registered Email: <strong className="text-white font-mono">{user.email}</strong></p>
+                        <p className="text-xs text-slate-400 leading-relaxed">Confirm your email address with a one-time 6-digit security code for account alerts and withdrawal protection.</p>
+                      </div>
+
+                      <div className="pt-2">
+                        {!emailCodeSent ? (
                           <button
                             type="button"
-                            onClick={() => runAction("verify_email", { code: emailOtp })}
-                            className="ufx-gold-btn px-5 py-2.5 rounded-xl text-xs md:text-sm hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 cursor-pointer"
+                            onClick={() => { setEmailCodeSent(true); notify("success", "6-digit verification code sent to your email."); }}
+                            className="ufx-gold-btn w-full sm:w-auto px-6 py-3 rounded-xl text-xs md:text-sm hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 cursor-pointer"
                           >
-                            Confirm Code
+                            Send Code →
                           </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="ufx-card rounded-2xl p-6 md:p-7 min-h-[380px] flex flex-col justify-between space-y-5 transition-all duration-300">
-                    <div className="space-y-4">
-                      <div className="flex justify-between items-center pb-3 border-b border-white/[0.07]">
-                        <div className="flex items-center gap-2.5">
-                          <span className="w-9 h-9 rounded-xl bg-[#F5A623]/15 border border-[#F5A623]/30 flex items-center justify-center text-[#F5A623]">🪪</span>
-                          <h3 className="text-sm md:text-base font-bold text-white">Identity Verification</h3>
-                        </div>
-                        <span className={`px-3 py-1 rounded-full text-xs font-bold ${isVerified ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/35" : isPending ? "bg-[#F5A623]/15 text-[#F5A623] border border-[#F5A623]/40 animate-pulse" : "bg-slate-800/90 text-slate-300 border border-white/10"}`}>
-                          {kycNorm}
-                        </span>
+                        ) : (
+                          <div className="flex flex-wrap gap-2.5">
+                            <input
+                              maxLength={6}
+                              value={emailOtp}
+                              onChange={(e) => setEmailOtp(e.target.value)}
+                              placeholder="6-digit code"
+                              className="px-4 py-2.5 rounded-xl bg-[#090D16] border border-white/15 focus:border-[#F5A623] outline-none text-xs md:text-sm font-mono text-white w-44 transition-colors"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => runAction("verify_email", { code: emailOtp })}
+                              className="ufx-gold-btn px-5 py-2.5 rounded-xl text-xs md:text-sm hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 cursor-pointer"
+                            >
+                              Confirm Code
+                            </button>
+                          </div>
+                        )}
                       </div>
+                    </div>
 
-                      <p className="text-xs text-slate-400 leading-relaxed">
-                        1 ID card can verify only <strong className="text-slate-200">1 account</strong>. Submitting an ID card already used on another account will be rejected.
-                      </p>
+                    <div className="ufx-card rounded-2xl p-6 md:p-7 min-h-[380px] flex flex-col justify-between space-y-5 transition-all duration-300">
+                      <div className="space-y-4">
+                        <div className="flex justify-between items-center pb-3 border-b border-white/[0.07]">
+                          <div className="flex items-center gap-2.5">
+                            <span className="w-9 h-9 rounded-xl bg-[#F5A623]/15 border border-[#F5A623]/30 flex items-center justify-center text-[#F5A623]">🪪</span>
+                            <h3 className="text-sm md:text-base font-bold text-white">Identity Verification</h3>
+                          </div>
+                          <span className={`px-3 py-1 rounded-full text-xs font-bold ${isVerified ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/35" : isPending ? "bg-[#F5A623]/15 text-[#F5A623] border border-[#F5A623]/35" : "bg-slate-800/90 text-slate-300 border border-white/10"}`}>
+                            {kycNorm}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-400 leading-relaxed">
+                          1 ID card can verify only <strong className="text-slate-200">1 account</strong>. Submitting an ID card already used on another account will be rejected.
+                        </p>
 
-                      <div className="space-y-3.5">
                         <select
                           disabled={isLocked}
                           value={kycDocType}
@@ -4261,7 +4288,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                           className="w-full px-4 py-3 rounded-xl bg-[#090D16] border border-white/15 focus:border-[#F5A623] outline-none text-xs md:text-sm text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                         >
                           <option>Passport</option>
-                          <option>National ID Card (CNIC)</option>
+                          <option>National ID Card (CNIC / NICOP)</option>
                           <option>Driver&apos;s License</option>
                         </select>
 
@@ -4274,71 +4301,110 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                         />
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                          <label className={`block rounded-xl bg-[#090D16] border border-dashed p-4 text-center transition-all duration-200 ${isLocked ? "border-white/10 opacity-50 cursor-not-allowed" : kycFrontName ? "border-emerald-400/60 bg-emerald-500/[0.06] cursor-pointer" : "border-[#F5A623]/40 hover:border-[#F5A623] hover:bg-[#0D1322] cursor-pointer"}`}>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              disabled={isLocked}
-                              className="hidden"
-                              onChange={(e) => handleKycImagePick(e.target.files?.[0], "front")}
-                            />
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-[#F5A623] block mb-1">1. Front Side *</span>
-                            <span className="text-xs text-slate-200 font-medium block truncate">
-                              {kycFrontName ? `✓ ${kycFrontName}` : "Upload Front Photo (JPG, PNG, HEIC)"}
-                            </span>
-                          </label>
+                          <div className={`rounded-xl bg-[#090D16] border border-dashed p-4 text-center transition-all duration-200 ${isLocked ? "border-white/10 opacity-50" : kycFrontName ? "border-emerald-400/60 bg-emerald-500/[0.06]" : "border-[#F5A623]/40 hover:border-[#F5A623] hover:bg-[#0D1322]"}`}>
+                            <label className={`block ${isLocked ? "cursor-not-allowed" : "cursor-pointer"}`}>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                disabled={isLocked}
+                                className="hidden"
+                                onChange={(e) => handleKycImagePick(e.target.files?.[0], "front")}
+                              />
+                              <span className="text-[11px] font-bold uppercase tracking-wider text-[#F5A623] block mb-1">1. Front Side *</span>
+                              <span className="text-xs text-slate-200 font-medium block truncate">
+                                {kycFrontName ? `✓ ${kycFrontName}` : "Upload Front Photo (JPG, PNG, HEIC)"}
+                              </span>
+                            </label>
+                            {kycFrontData && !isLocked && (
+                              <div className="mt-2.5 relative rounded-lg overflow-hidden border border-white/15 bg-black/50 p-1">
+                                <button
+                                  type="button"
+                                  aria-label="Remove Front Photo"
+                                  title="Remove photo"
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setKycFrontData("");
+                                    setKycFrontName("");
+                                  }}
+                                  className="absolute top-1.5 right-1.5 z-20 w-5 h-5 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-extrabold leading-none flex items-center justify-center shadow cursor-pointer"
+                                >
+                                  ✕
+                                </button>
+                                <img
+                                  src={kycFrontData}
+                                  alt="Front ID Preview"
+                                  className="w-full h-20 object-contain rounded"
+                                />
+                              </div>
+                            )}
+                          </div>
 
-                          <label className={`block rounded-xl bg-[#090D16] border border-dashed p-4 text-center transition-all duration-200 ${isLocked ? "border-white/10 opacity-50 cursor-not-allowed" : kycBackName ? "border-emerald-400/60 bg-emerald-500/[0.06] cursor-pointer" : "border-[#F5A623]/40 hover:border-[#F5A623] hover:bg-[#0D1322] cursor-pointer"}`}>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              disabled={isLocked}
-                              className="hidden"
-                              onChange={(e) => handleKycImagePick(e.target.files?.[0], "back")}
-                            />
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-[#F5A623] block mb-1">2. Back Side *</span>
-                            <span className="text-xs text-slate-200 font-medium block truncate">
-                              {kycBackName ? `✓ ${kycBackName}` : "Upload Back Photo (JPG, PNG, HEIC)"}
-                            </span>
-                          </label>
+                          <div className={`rounded-xl bg-[#090D16] border border-dashed p-4 text-center transition-all duration-200 ${isLocked ? "border-white/10 opacity-50" : kycBackName ? "border-emerald-400/60 bg-emerald-500/[0.06]" : "border-[#F5A623]/40 hover:border-[#F5A623] hover:bg-[#0D1322]"}`}>
+                            <label className={`block ${isLocked ? "cursor-not-allowed" : "cursor-pointer"}`}>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                disabled={isLocked}
+                                className="hidden"
+                                onChange={(e) => handleKycImagePick(e.target.files?.[0], "back")}
+                              />
+                              <span className="text-[11px] font-bold uppercase tracking-wider text-[#F5A623] block mb-1">2. Back Side *</span>
+                              <span className="text-xs text-slate-200 font-medium block truncate">
+                                {kycBackName ? `✓ ${kycBackName}` : "Upload Back Photo (JPG, PNG, HEIC)"}
+                              </span>
+                            </label>
+                            {kycBackData && !isLocked && (
+                              <div className="mt-2.5 relative rounded-lg overflow-hidden border border-white/15 bg-black/50 p-1">
+                                <button
+                                  type="button"
+                                  aria-label="Remove Back Photo"
+                                  title="Remove photo"
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setKycBackData("");
+                                    setKycBackName("");
+                                  }}
+                                  className="absolute top-1.5 right-1.5 z-20 w-5 h-5 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-extrabold leading-none flex items-center justify-center shadow cursor-pointer"
+                                >
+                                  ✕
+                                </button>
+                                <img
+                                  src={kycBackData}
+                                  alt="Back ID Preview"
+                                  className="w-full h-20 object-contain rounded"
+                                />
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      {isLocked ? (
-                        <div className="w-full px-4 py-3 rounded-xl bg-white/[0.04] border border-white/10 text-xs font-semibold text-slate-300 flex items-center justify-between">
-                          <span>{isVerified ? "✓ KYC Verified — Re-submission disabled" : "⏳ KYC Pending — Awaiting admin approval"}</span>
-                          <span className={isVerified ? "text-emerald-400 font-bold" : "text-[#F5A623] font-bold"}>{kycNorm}</span>
-                        </div>
-                      ) : (
+                      <div className="pt-2">
                         <button
                           type="button"
-                          disabled={submitting || !kycDocNumber.trim() || !kycFrontData || !kycBackData}
-                          onClick={() => {
-                            if (!kycFrontData || !kycBackData) {
-                              return notify("error", "Please upload both Front and Back images of your document.");
-                            }
-                            runAction("submit_kyc", {
-                              docType: kycDocType,
-                              docNumber: kycDocNumber.trim(),
-                              frontImage: kycFrontData,
-                              backImage: kycBackData,
-                            });
-                          }}
-                          className={`ufx-gold-btn w-full sm:w-auto px-6 py-3 rounded-xl text-xs md:text-sm hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 cursor-pointer ${(submitting || !kycDocNumber.trim() || !kycFrontName || !kycBackName) ? "opacity-45 cursor-not-allowed pointer-events-none" : ""}`}
+                          disabled={isLocked}
+                          onClick={() => runAction("submit_kyc", {
+                            docType: kycDocType,
+                            docNumber: kycDocNumber,
+                            frontImage: kycFrontData,
+                            backImage: kycBackData,
+                            frontFileName: kycFrontName,
+                            backFileName: kycBackName,
+                          })}
+                          className={`ufx-gold-btn w-full sm:w-auto px-6 py-3 rounded-xl text-xs md:text-sm hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 cursor-pointer ${isLocked ? "opacity-45 cursor-not-allowed pointer-events-none" : ""}`}
                         >
-                          {submitting ? "Submitting..." : "Submit for Review →"}
+                          {isVerified ? "Verified ✓" : isPending ? "Pending Approval" : "Submit for Review →"}
                         </button>
-                      )}
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            );
-          })()}
+              );
+            })()}
 
-          {activeTab === "profile" && (
+            {activeTab === "profile" && (
             <div className="space-y-6">
               <div><h2 className="text-2xl font-extrabold text-white">Profile</h2><p className="text-xs text-slate-400 mt-0.5">Manage your personal information and security.</p></div>
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
