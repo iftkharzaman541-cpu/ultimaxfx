@@ -14,6 +14,32 @@ export default function AdminUsersView({
 }) {
   const [search, setSearch] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  const handleEarlyUnlock = async (targetUserId: number, lockId?: number) => {
+    setBusyId(`unlock-${targetUserId}-${lockId || "all"}`);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: targetUserId,
+          action: "unlock_compound",
+          lockId,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notify("err", json.error || "Failed to unlock compounding balance.");
+      } else {
+        notify("ok", json.message || "Compounding balance unlocked.");
+        await refresh();
+      }
+    } catch {
+      notify("err", "Network error unlocking compounding balance.");
+    } finally {
+      setBusyId(null);
+    }
+  };
   const [editing, setEditing] = useState<AdminUser | null>(null);
   const [viewing, setViewing] = useState<any | null>(null);
   const [adminWalletInput, setAdminWalletInput] = useState("");
@@ -217,6 +243,20 @@ export default function AdminUsersView({
                 <td className="py-3.5 pr-3 font-mono font-bold text-emerald-400">
                   ${Number(u.withdrawable_balance || 0).toFixed(2)}
                 </td>
+                <td className="py-3.5 pr-3 font-mono text-xs">
+                  {Number(u.locked_balance || 0) > 0 ? (
+                    <div className="space-y-0.5">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-amber-300 font-bold">
+                        🔒 ${Number(u.locked_balance || 0).toFixed(2)}
+                      </span>
+                      <p className="text-[10px] text-amber-200/80">
+                        {(u.active_locks || []).map((l: any) => `${l.term_days}d`).join(", ")}
+                      </p>
+                    </div>
+                  ) : (
+                    <span className="text-slate-500">None</span>
+                  )}
+                </td>
                 <td className="py-3.5 pr-3 font-mono text-[11px]">
                   {u.withdrawal_wallet ? (
                     <span className="text-emerald-300" title={u.withdrawal_wallet}>
@@ -302,6 +342,15 @@ export default function AdminUsersView({
                 <p className="text-[10px] uppercase text-slate-400">Total Earnings / Bonuses</p>
                 <p className="font-mono font-bold text-[#F5A623] mt-0.5">${Number(activeViewedUser.total_earnings || 0).toFixed(2)} / ${Number(activeViewedUser.bonuses || 0).toFixed(2)}</p>
               </div>
+              <div className="rounded-xl bg-[#07090F] border border-amber-400/25 p-3">
+                <p className="text-[10px] uppercase text-slate-400">Locked Compounding Balance</p>
+                <p className="font-mono font-bold text-amber-300 mt-0.5">
+                  ${Number(activeViewedUser.locked_balance || 0).toFixed(2)}{" "}
+                  <span className="text-[11px] font-normal text-slate-400">
+                    ({(activeViewedUser.active_locks || []).length} active lock{(activeViewedUser.active_locks || []).length === 1 ? "" : "s"})
+                  </span>
+                </p>
+              </div>
             </div>
 
             {/* User Referral Data (Admin Profile View) */}
@@ -371,6 +420,57 @@ export default function AdminUsersView({
                 </div>
               );
             })()}
+
+            <div className="rounded-xl bg-[#07090F] border border-amber-400/30 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-extrabold uppercase tracking-wider text-amber-300">🔒 Compounding Lock History</h4>
+                <span className="text-[11px] text-slate-400">
+                  {((activeViewedUser as any).all_locks || []).length} record{((activeViewedUser as any).all_locks || []).length === 1 ? "" : "s"}
+                </span>
+              </div>
+              {((activeViewedUser as any).all_locks || []).length === 0 ? (
+                <p className="text-xs text-slate-500 py-2 text-center">No compounding lock records for this user yet.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead className="text-[10px] uppercase text-slate-400 border-b border-white/10">
+                      <tr>
+                        <th className="py-2 pr-3">Amount</th>
+                        <th className="py-2 pr-3">Term</th>
+                        <th className="py-2 pr-3">Locked Date</th>
+                        <th className="py-2 pr-3">Unlock Date</th>
+                        <th className="py-2 text-right">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.06]">
+                      {((activeViewedUser as any).all_locks || []).map((lk: any) => (
+                        <tr key={lk.id}>
+                          <td className="py-2 pr-3 font-mono font-bold text-amber-300">${Number(lk.amount || 0).toFixed(2)}</td>
+                          <td className="py-2 pr-3 font-bold text-white">{lk.term_days} Days</td>
+                          <td className="py-2 pr-3 font-mono text-[11px] text-slate-300">{formatDateTime(lk.created_at)}</td>
+                          <td className="py-2 pr-3 font-mono text-[11px] text-slate-300">{formatDateTime(lk.unlock_at)}</td>
+                          <td className="py-2 text-right">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                              {lk.status || "Active"}
+                            </span>
+                            {String(lk.status || "Active").toLowerCase() === "active" && (
+                              <button
+                                type="button"
+                                disabled={busyId === `unlock-${activeViewedUser.id}-${lk.id}`}
+                                onClick={() => handleEarlyUnlock(activeViewedUser.id, lk.id)}
+                                className="ml-2 px-2.5 py-1 rounded-lg bg-[#F5A623]/15 hover:bg-[#F5A623]/25 border border-[#F5A623]/40 text-[#F5A623] text-[10px] font-extrabold cursor-pointer disabled:opacity-50"
+                              >
+                                {busyId === `unlock-${activeViewedUser.id}-${lk.id}` ? "Unlocking..." : "Unlock Now"}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
 
             <div className="rounded-xl bg-[#07090F] border border-[#F5A623]/30 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">

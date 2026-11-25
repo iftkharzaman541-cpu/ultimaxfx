@@ -117,6 +117,55 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    
+    if (amount >= 500) {
+      const tierCfg =
+        amount >= 2000
+          ? { tier: "ELITE", days: 5, maxTrades: 15, dailySignals: 3 }
+          : amount >= 1000
+          ? { tier: "PRO", days: 4, maxTrades: 12, dailySignals: 3 }
+          : { tier: "STARTER", days: 3, maxTrades: 9, dailySignals: 3 };
+
+      const prevBoostRes = await client.query(
+        `SELECT details FROM ufx_user_logs
+         WHERE user_id = $1 AND action_type = 'Signal Boost Activated'
+         ORDER BY created_at DESC LIMIT 1`,
+        [Number(tx.user_id)]
+      );
+      let finalTier = tierCfg.tier;
+      let finalDays = tierCfg.days;
+      let finalMaxTrades = tierCfg.maxTrades;
+      let newExpires = new Date(Date.now() + tierCfg.days * 86400000);
+
+      const prevRaw = prevBoostRes.rows?.[0]?.details;
+      if (prevRaw) {
+        const pMap: Record<string, string> = {};
+        for (const p of String(prevRaw).split("|")) {
+          const i = p.indexOf("=");
+          if (i > 0) pMap[p.slice(0, i).trim()] = p.slice(i + 1).trim();
+        }
+        const prevExpMs = pMap.EXPIRES ? Date.parse(pMap.EXPIRES) : NaN;
+        if (Number.isFinite(prevExpMs) && prevExpMs > Date.now()) {
+          const rank: Record<string, number> = { STARTER: 1, PRO: 2, ELITE: 3 };
+          if ((rank[pMap.BOOST_TIER] || 0) > (rank[finalTier] || 0)) {
+            finalTier = pMap.BOOST_TIER;
+            finalDays = Number(pMap.DAYS || finalDays);
+            finalMaxTrades = Number(pMap.MAX_TRADES || finalMaxTrades);
+          }
+          if (prevExpMs > newExpires.getTime()) {
+            newExpires = new Date(prevExpMs);
+          }
+        }
+      }
+
+      const boostDetails = `BOOST_TIER=${finalTier}|AMOUNT=${amount}|DAYS=${finalDays}|DAILY_SIGNALS=3|MAX_TRADES=${finalMaxTrades}|EXPIRES=${newExpires.toISOString()}|STATUS=Active`;
+      await client.query(
+        `INSERT INTO ufx_user_logs (user_id, action_type, details, actor, created_at)
+         VALUES ($1, 'Signal Boost Activated', $2, 'Admin', NOW())`,
+        [Number(tx.user_id), boostDetails]
+      );
+    }
+
     await client.query("COMMIT");
     return NextResponse.json({
       ok: true,

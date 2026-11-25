@@ -75,6 +75,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [transactions, setTransactions] = useState<any[]>([]);
   const [referrals, setReferrals] = useState<any[]>([]);
+  const [teamDownline, setTeamDownline] = useState<any[]>([]);
   const [tickets, setTickets] = useState<any[]>([]);
   const [locks, setLocks] = useState<any[]>([]);
   const [toast, setToast] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -496,6 +497,8 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   const [referralSubTab, setReferralSubTab] = useState<"direct" | "team">("direct");
   const [txTypeFilter, setTxTypeFilter] = useState("All Types");
   const [txStatusFilter, setTxStatusFilter] = useState("All Statuses");
+  const [earningsRange, setEarningsRange] = useState<"year" | "6m" | "all">("year");
+  const [earningsHoverIdx, setEarningsHoverIdx] = useState<number | null>(null);
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [appPlatform, setAppPlatform] = useState<"android" | "iphone">("android");
 
@@ -739,9 +742,46 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   const referralUrl = `https://ultimaxfx.com/register?ref=${user?.referral_code || "UFX8842X"}`;
   const initials = (user?.username || "UF").slice(0, 2).toUpperCase();
 
-  const filteredTransactions = transactions.filter((t) => {
-    const typeMatch = txTypeFilter === "All Types" || t.type === txTypeFilter;
-    const statusMatch = txStatusFilter === "All Statuses" || t.status === txStatusFilter;
+  const filteredTransactions = (Array.isArray(transactions) ? transactions : []).filter((t: any) => {
+    const rawType = String(t?.type || "").trim().toLowerCase();
+    const rawDesc = String(t?.description || "").trim().toLowerCase();
+    const rawStatus = String(t?.status || "Completed").trim().toLowerCase();
+    const combinedType = `${rawType} ${rawDesc}`;
+
+    let typeMatch = true;
+    if (txTypeFilter !== "All Types") {
+      const fType = txTypeFilter.trim().toLowerCase();
+      if (fType === "deposit") {
+        typeMatch = combinedType.includes("deposit") || combinedType.includes("fund");
+      } else if (fType === "withdrawal") {
+        typeMatch = combinedType.includes("withdraw");
+      } else if (fType === "compound") {
+        typeMatch = combinedType.includes("compound") || combinedType.includes("lock");
+      } else if (fType === "profit") {
+        typeMatch = combinedType.includes("profit") || combinedType.includes("roi") || combinedType.includes("signal") || combinedType.includes("trade");
+      } else if (fType === "bonus") {
+        typeMatch = combinedType.includes("bonus") || combinedType.includes("referral");
+      } else if (fType === "builder salary" || fType === "salary") {
+        typeMatch = combinedType.includes("salary") || combinedType.includes("builder");
+      } else {
+        typeMatch = rawType === fType || combinedType.includes(fType);
+      }
+    }
+
+    let statusMatch = true;
+    if (txStatusFilter !== "All Statuses") {
+      const fStatus = txStatusFilter.trim().toLowerCase();
+      if (fStatus === "completed") {
+        statusMatch = rawStatus === "completed" || rawStatus === "complete" || rawStatus === "approved" || rawStatus === "paid" || rawStatus === "success" || rawStatus === "credited";
+      } else if (fStatus === "pending confirmation") {
+        statusMatch = rawStatus.includes("pending") || rawStatus === "unpaid";
+      } else if (fStatus === "processing") {
+        statusMatch = rawStatus.includes("process") || rawStatus.includes("review");
+      } else {
+        statusMatch = rawStatus === fStatus || rawStatus.includes(fStatus);
+      }
+    }
+
     return typeMatch && statusMatch;
   });
 
@@ -2919,112 +2959,1007 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
             </div>
           )}
 
-          {activeTab === "earnings" && (
-            <div className="space-y-6">
-              <div><h2 className="text-2xl font-extrabold text-white">Earnings</h2><p className="text-xs text-slate-400 mt-0.5">Track your profit, bonuses and Builder salary.</p></div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-                {[
-                  { label: "TOTAL EARNINGS", val: user.total_earnings, sub: "32.5% Monthly ROI", color: "text-[#F5A623]" },
-                  { label: "PROFIT EARNINGS", val: user.profit_earnings, sub: "From investments", color: "text-emerald-400" },
-                  { label: "BONUSES", val: user.bonuses, sub: "7% / 2% / 1% referral", color: "text-emerald-400" },
-                  { label: "BUILDER SALARY", val: user.builder_salary, sub: "Weekly rank salary", color: "text-emerald-400" },
-                  { label: "THIS MONTH", val: user.total_earnings, sub: "Last month: $0.00", color: "text-slate-400" },
-                ].map((c) => (
-                  <div key={c.label} className="ufx-card rounded-2xl p-4 space-y-1.5">
-                    <p className="text-[10px] uppercase tracking-wider text-slate-400">{c.label}</p>
-                    <p className="text-2xl font-extrabold text-white">${c.val.toFixed(2)}</p>
-                    <p className={`text-[11px] ${c.color}`}>{c.sub}</p>
+          {activeTab === "earnings" && (() => {
+            const earningTxs = (Array.isArray(transactions) ? transactions : []).filter((t: any) => {
+              const tp = String(t?.type || "").toLowerCase();
+              const amt = Number(t?.amount || 0);
+              return amt > 0 && (
+                tp.includes("profit") ||
+                tp.includes("roi") ||
+                tp.includes("earning") ||
+                tp.includes("bonus") ||
+                tp.includes("referral") ||
+                tp.includes("salary") ||
+                tp.includes("builder") ||
+                tp.includes("signal") ||
+                tp.includes("trade")
+              );
+            });
+
+            const nowDate = new Date();
+            const curMonthKey = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, "0")}`;
+            const prevMonthObj = new Date(nowDate.getFullYear(), nowDate.getMonth() - 1, 1);
+            const prevMonthKey = `${prevMonthObj.getFullYear()}-${String(prevMonthObj.getMonth() + 1).padStart(2, "0")}`;
+
+            let thisMonthEarned = 0;
+            let lastMonthEarned = 0;
+            const monthlyMap: Record<string, number> = {};
+
+            for (const tx of earningTxs) {
+              const d = tx?.created_at ? new Date(tx.created_at) : nowDate;
+              if (Number.isNaN(d.getTime())) continue;
+              const mk = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+              const amt = Number(tx?.amount || 0);
+              monthlyMap[mk] = (monthlyMap[mk] || 0) + amt;
+              if (mk === curMonthKey) thisMonthEarned += amt;
+              if (mk === prevMonthKey) lastMonthEarned += amt;
+            }
+
+            if (thisMonthEarned === 0 && Number(user.total_earnings || 0) > 0 && earningTxs.length === 0) {
+              thisMonthEarned = Number(user.total_earnings || 0);
+              monthlyMap[curMonthKey] = thisMonthEarned;
+            }
+
+            const monthCount = earningsRange === "6m" ? 6 : 12;
+            const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+            const rawMonths: Array<{ key: string; label: string; earned: number }> = [];
+            for (let i = monthCount - 1; i >= 0; i--) {
+              const d = new Date(nowDate.getFullYear(), nowDate.getMonth() - i, 1);
+              const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+              rawMonths.push({
+                key,
+                label: monthNames[d.getMonth()],
+                earned: Number((monthlyMap[key] || 0).toFixed(2)),
+              });
+            }
+
+            const totalAllTracked = rawMonths.reduce((acc, m) => acc + m.earned, 0);
+            const baselinePrior = Math.max(0, Number(user.total_earnings || 0) - totalAllTracked);
+            let runningCum = baselinePrior;
+            const chartPoints = rawMonths.map((m) => {
+              runningCum = Number((runningCum + m.earned).toFixed(2));
+              return { ...m, cumulative: runningCum };
+            });
+
+            const maxVal = Math.max(4, ...chartPoints.map((pt) => Math.max(pt.cumulative, pt.earned)));
+            const yTop = Math.ceil(maxVal);
+            const yTicks = [yTop, Math.round(yTop * 0.75), Math.round(yTop * 0.5), Math.round(yTop * 0.25), 0];
+
+            const svgW = 860;
+            const svgH = 220;
+            const padL = 42;
+            const padR = 22;
+            const padT = 18;
+            const padB = 30;
+            const plotW = svgW - padL - padR;
+            const plotH = svgH - padT - padB;
+
+            const coords = chartPoints.map((pt, idx) => {
+              const x = padL + (chartPoints.length > 1 ? (idx / (chartPoints.length - 1)) * plotW : plotW / 2);
+              const ratio = yTop > 0 ? pt.cumulative / yTop : 0;
+              const y = padT + plotH - ratio * plotH;
+              return { ...pt, idx, x, y };
+            });
+
+            const polyPoints = coords.map((c) => `${c.x},${c.y}`).join(" ");
+            const activeIdx = earningsHoverIdx !== null && coords[earningsHoverIdx] ? earningsHoverIdx : null;
+            const activePoint = activeIdx !== null ? coords[activeIdx] : null;
+
+            const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: number) => {
+              const invested = Number(lk?.amount || 0);
+              const termDays = Math.max(1, Number(lk?.term_days || 30));
+              const totalMonths = Math.max(1, Math.round(termDays / 30));
+              const monthlyRate = 0.325;
+              const monthlyEst = invested * monthlyRate;
+              const createdAt = lk?.created_at ? new Date(lk.created_at) : nowDate;
+              const elapsedDays = Math.max(0, Math.floor((nowDate.getTime() - createdAt.getTime()) / 86400000));
+              const monthsPaid = Math.min(totalMonths, Math.floor(elapsedDays / 30));
+              const progressPct = Math.min(100, Math.round((elapsedDays / termDays) * 100));
+              const earned = Number(((invested * monthlyRate) * (elapsedDays / 30)).toFixed(2));
+              const status = String(lk?.status || "Active");
+              return {
+                id: lk?.id || idx + 1,
+                plan: termDays >= 90 ? `Prime ${termDays}D Pool` : `Standard ${termDays}D Pool`,
+                invested,
+                monthlyEst,
+                monthsPaid: `${monthsPaid}/${totalMonths}`,
+                earned,
+                progressPct,
+                status,
+              };
+            });
+
+            return (
+              <div className="space-y-6">
+                <div>
+                  <h2 className="text-2xl font-extrabold text-white">Earnings</h2>
+                  <p className="text-xs text-slate-400 mt-0.5">Track your profit, bonuses and Builder salary.</p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                  {[
+                    {
+                      label: "TOTAL EARNINGS",
+                      val: Number(user.total_earnings || 0),
+                      sub: "32.5% Monthly ROI",
+                      color: "text-[#F5A623]",
+                      icon: "↗",
+                    },
+                    {
+                      label: "PROFIT EARNINGS",
+                      val: Number(user.profit_earnings || 0),
+                      sub: "From investments",
+                      color: "text-emerald-400",
+                      icon: "📈",
+                    },
+                    {
+                      label: "BONUSES",
+                      val: Number(user.bonuses || 0),
+                      sub: "7% / 2% / 1% of referral funding (L1/L2/L3)",
+                      color: "text-emerald-400",
+                      icon: "👥",
+                    },
+                    {
+                      label: "BUILDER SALARY",
+                      val: Number(user.builder_salary || 0),
+                      sub: "Weekly rank salary",
+                      color: "text-emerald-400",
+                      icon: "💼",
+                    },
+                    {
+                      label: "THIS MONTH",
+                      val: thisMonthEarned,
+                      sub: `Last month: $${lastMonthEarned.toFixed(2)}`,
+                      color: "text-slate-400",
+                      icon: "↗",
+                    },
+                  ].map((c) => (
+                    <div key={c.label} className="ufx-card rounded-2xl p-4 flex items-center gap-3.5">
+                      <div className="w-10 h-10 rounded-full bg-[#F5A623]/12 border border-[#F5A623]/30 text-[#F5A623] flex items-center justify-center text-sm font-bold shrink-0">
+                        {c.icon}
+                      </div>
+                      <div className="min-w-0 space-y-1">
+                        <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">{c.label}</p>
+                        <p className="text-2xl font-extrabold text-white leading-none">${c.val.toFixed(2)}</p>
+                        <p className={`text-[11px] leading-snug ${c.color}`}>{c.sub}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div
+                  style={{ boxShadow: "0 0 38px -10px rgba(245, 166, 35, 0.24), inset 0 1px 0 0 rgba(245, 166, 35, 0.14)" }}
+                  className="ufx-card rounded-2xl p-5 space-y-4 border border-[#F5A623]/25 transition-shadow duration-300"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[#F5A623] text-sm">📈</span>
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">EARNINGS GROWTH</h3>
+                    </div>
+                    <div className="inline-flex items-center rounded-xl bg-[#090D16] border border-white/10 p-1 gap-1">
+                      {[
+                        { id: "year", label: "This Year" },
+                        { id: "6m", label: "Last 6 Months" },
+                        { id: "all", label: "All Time" },
+                      ].map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => {
+                            setEarningsRange(tab.id as "year" | "6m" | "all");
+                            setEarningsHoverIdx(null);
+                          }}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+                            earningsRange === tab.id
+                              ? "ufx-gold-btn text-[#07090F]"
+                              : "text-slate-400 hover:text-white"
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                ))}
+
+                  <div className="relative w-full overflow-x-auto">
+                    <div className="min-w-[640px] relative">
+                      <svg
+                        viewBox={`0 0 ${svgW} ${svgH}`}
+                        className="w-full h-56 select-none overflow-visible"
+                        onMouseMove={(e) => {
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          if (!rect.width || !coords.length) return;
+                          const relX = ((e.clientX - rect.left) / rect.width) * svgW;
+                          let bestIdx = 0;
+                          let bestDist = Infinity;
+                          for (let i = 0; i < coords.length; i++) {
+                            const d = Math.abs(coords[i].x - relX);
+                            if (d < bestDist) {
+                              bestDist = d;
+                              bestIdx = i;
+                            }
+                          }
+                          setEarningsHoverIdx(bestIdx);
+                        }}
+                        onMouseLeave={() => setEarningsHoverIdx(null)}
+                      >
+                        <defs>
+                          <filter id="ufxEarningsGoldGlow" x="-25%" y="-25%" width="150%" height="150%">
+                            <feGaussianBlur stdDeviation="4.5" result="blur" />
+                            <feMerge>
+                              <feMergeNode in="blur" />
+                              <feMergeNode in="SourceGraphic" />
+                            </feMerge>
+                          </filter>
+                          <linearGradient id="ufxEarningsAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#F5A623" stopOpacity="0.28" />
+                            <stop offset="85%" stopColor="#F5A623" stopOpacity="0.03" />
+                            <stop offset="100%" stopColor="#F5A623" stopOpacity="0" />
+                          </linearGradient>
+                        </defs>
+                        {yTicks.map((tickVal, idx) => {
+                          const y = padT + (idx / (yTicks.length - 1)) * plotH;
+                          return (
+                            <g key={idx}>
+                              <line
+                                x1={padL}
+                                y1={y}
+                                x2={svgW - padR}
+                                y2={y}
+                                stroke="rgba(255,255,255,0.06)"
+                                strokeDasharray="3 3"
+                              />
+                              <text
+                                x={padL - 8}
+                                y={y + 4}
+                                textAnchor="end"
+                                fill="#64748b"
+                                fontSize="10"
+                              >
+                                ${tickVal}
+                              </text>
+                            </g>
+                          );
+                        })}
+
+                        {activePoint && (
+                          <line
+                            x1={activePoint.x}
+                            y1={padT}
+                            x2={activePoint.x}
+                            y2={padT + plotH}
+                            stroke="rgba(245,166,35,0.45)"
+                            strokeWidth="1"
+                          />
+                        )}
+
+                        {coords.length > 1 && (
+                          <polygon
+                            fill="url(#ufxEarningsAreaGrad)"
+                            points={`${coords[0].x},${padT + plotH} ${polyPoints} ${coords[coords.length - 1].x},${padT + plotH}`}
+                          />
+                        )}
+
+                        <polyline
+                          fill="none"
+                          stroke="#F5A623"
+                          strokeWidth="2.8"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          filter="url(#ufxEarningsGoldGlow)"
+                          points={polyPoints}
+                        />
+
+                        {coords.map((pt) => {
+                          const isHovered = activeIdx === pt.idx;
+                          return (
+                            <g
+                              key={pt.key}
+                              className="cursor-pointer"
+                              onMouseEnter={() => setEarningsHoverIdx(pt.idx)}
+                              onClick={() => setEarningsHoverIdx(pt.idx)}
+                            >
+                              <rect
+                                x={pt.x - plotW / (coords.length * 2)}
+                                y={padT}
+                                width={plotW / coords.length}
+                                height={plotH + 24}
+                                fill="transparent"
+                              />
+                              {isHovered && (
+                                <circle
+                                  cx={pt.x}
+                                  cy={pt.y}
+                                  r={11}
+                                  fill="rgba(245, 166, 35, 0.22)"
+                                />
+                              )}
+                              <circle
+                                cx={pt.x}
+                                cy={pt.y}
+                                r={isHovered ? 5.5 : 3.5}
+                                fill={isHovered ? "#ffffff" : "#F5A623"}
+                                stroke="#F5A623"
+                                strokeWidth={isHovered ? 2.5 : 1.2}
+                                filter={isHovered ? "url(#ufxEarningsGoldGlow)" : undefined}
+                              />
+                              <text
+                                x={pt.x}
+                                y={svgH - 8}
+                                textAnchor="middle"
+                                fill={isHovered ? "#F5A623" : "#94a3b8"}
+                                fontSize="10"
+                                fontWeight={isHovered ? "700" : "500"}
+                              >
+                                {pt.label}
+                              </text>
+                            </g>
+                          );
+                        })}
+                      </svg>
+
+                      {activePoint && (
+                        <div
+                          style={{
+                            left: `${Math.min(84, Math.max(10, (activePoint.x / svgW) * 100))}%`,
+                            top: `${Math.max(12, Math.min(58, (activePoint.y / svgH) * 72))}%`,
+                            transition: "left 90ms ease-out, top 90ms ease-out",
+                          }}
+                          className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-xl bg-[#0D1322]/95 border border-[#F5A623]/50 px-3.5 py-2.5 shadow-[0_0_24px_-4px_rgba(245,166,35,0.4)] text-xs space-y-0.5 z-10"
+                        >
+                          <p className="font-bold text-white">{activePoint.label}</p>
+                          <p className="text-[#F5A623] font-semibold">
+                            Cumulative: ${activePoint.cumulative.toFixed(2)}
+                          </p>
+                          <p className="text-slate-300">
+                            Earned: ${activePoint.earned.toFixed(2)}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="ufx-card rounded-2xl p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[#F5A623] text-sm">🗂️</span>
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">
+                        EARNINGS BY INVESTMENT
+                      </h3>
+                    </div>
+                    <span className="text-[11px] text-slate-400">
+                      {investmentRows.length} {investmentRows.length === 1 ? "plan" : "plans"}
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse min-w-[680px]">
+                      <thead>
+                        <tr className="border-b border-white/10 text-[11px] font-semibold text-slate-400">
+                          <th className="py-2.5 pr-4">Plan</th>
+                          <th className="py-2.5 px-3">Invested</th>
+                          <th className="py-2.5 px-3">Monthly</th>
+                          <th className="py-2.5 px-3">Months Paid</th>
+                          <th className="py-2.5 px-3">Earned</th>
+                          <th className="py-2.5 px-3">Progress</th>
+                          <th className="py-2.5 pl-3 text-right">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/5 text-xs">
+                        {investmentRows.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} className="py-6 text-center text-slate-400">
+                              No active investment plans yet. Fund your trading pool to start earning 32.5% monthly ROI.
+                            </td>
+                          </tr>
+                        ) : (
+                          investmentRows.map((row) => (
+                            <tr key={row.id} className="hover:bg-white/[0.02]">
+                              <td className="py-3 pr-4 font-bold text-white">{row.plan}</td>
+                              <td className="py-3 px-3 text-slate-200">${row.invested.toFixed(2)}</td>
+                              <td className="py-3 px-3 text-[#F5A623] font-semibold">${row.monthlyEst.toFixed(2)}</td>
+                              <td className="py-3 px-3 text-slate-300">{row.monthsPaid}</td>
+                              <td className="py-3 px-3 text-emerald-400 font-bold">${row.earned.toFixed(2)}</td>
+                              <td className="py-3 px-3">
+                                <div className="flex items-center gap-2">
+                                  <div className="w-20 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                                    <div
+                                      className="h-full bg-[#F5A623] rounded-full"
+                                      style={{ width: `${row.progressPct}%` }}
+                                    />
+                                  </div>
+                                  <span className="text-[11px] text-slate-400">{row.progressPct}%</span>
+                                </div>
+                              </td>
+                              <td className="py-3 pl-3 text-right">
+                                <span
+                                  className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                                    row.status.toLowerCase() === "active"
+                                      ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+                                      : "bg-slate-500/15 text-slate-300 border border-white/10"
+                                  }`}
+                                >
+                                  {row.status}
+                                </span>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {activeTab === "transactions" && (
             <div className="space-y-6">
-              <div><h2 className="text-2xl font-extrabold text-white">Transactions</h2><p className="text-xs text-slate-400 mt-0.5">Every credit and debit across your account.</p></div>
+              <div>
+                <h2 className="text-2xl font-extrabold text-white">Transactions</h2>
+                <p className="text-xs text-slate-400 mt-0.5">Every credit and debit across your account.</p>
+              </div>
               <div className="ufx-card rounded-2xl p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex gap-3">
-                    <select value={txTypeFilter} onChange={(e) => setTxTypeFilter(e.target.value)} className="px-3 py-2 rounded-xl bg-[#090D16] border border-white/15 text-xs text-white">
-                      <option>All Types</option><option>Deposit</option><option>Withdrawal</option><option>Compound</option>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <select
+                      value={txTypeFilter}
+                      onChange={(e) => setTxTypeFilter(e.target.value)}
+                      aria-label="Filter by transaction type"
+                      className="px-3 py-2 rounded-xl bg-[#090D16] border border-white/15 text-xs text-white cursor-pointer"
+                    >
+                      <option value="All Types">All Types</option>
+                      <option value="Deposit">Deposit</option>
+                      <option value="Withdrawal">Withdrawal</option>
+                      <option value="Compound">Compound</option>
+                      <option value="Profit">Profit</option>
+                      <option value="Bonus">Bonus</option>
+                      <option value="Builder Salary">Builder Salary</option>
                     </select>
-                    <select value={txStatusFilter} onChange={(e) => setTxStatusFilter(e.target.value)} className="px-3 py-2 rounded-xl bg-[#090D16] border border-white/15 text-xs text-white">
-                      <option>All Statuses</option><option>Completed</option><option>Pending Confirmation</option><option>Processing</option>
+                    <select
+                      value={txStatusFilter}
+                      onChange={(e) => setTxStatusFilter(e.target.value)}
+                      aria-label="Filter by transaction status"
+                      className="px-3 py-2 rounded-xl bg-[#090D16] border border-white/15 text-xs text-white cursor-pointer"
+                    >
+                      <option value="All Statuses">All Statuses</option>
+                      <option value="Completed">Completed</option>
+                      <option value="Pending Confirmation">Pending Confirmation</option>
+                      <option value="Processing">Processing</option>
                     </select>
+                    {(txTypeFilter !== "All Types" || txStatusFilter !== "All Statuses") && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTxTypeFilter("All Types");
+                          setTxStatusFilter("All Statuses");
+                        }}
+                        className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-bold text-slate-300 cursor-pointer transition-colors"
+                      >
+                        Reset Filters
+                      </button>
+                    )}
                   </div>
                   <span className="text-xs text-slate-400">{filteredTransactions.length} transactions</span>
                 </div>
                 {filteredTransactions.length === 0 ? (
-                  <div className="py-16 text-center space-y-2"><p className="text-sm font-bold text-white">No transactions found</p><p className="text-xs text-slate-400">Try adjusting your filters.</p></div>
+                  <div className="py-16 text-center space-y-2">
+                    <p className="text-sm font-bold text-white">No transactions found</p>
+                    <p className="text-xs text-slate-400">Try adjusting your filters or switch back to All Types / All Statuses.</p>
+                  </div>
                 ) : (
                   <div className="divide-y divide-white/5 text-xs">
-                    {filteredTransactions.map((tx) => (
-                      <div key={tx.id} className="py-3 flex justify-between items-center">
-                        <div><p className="font-bold text-[#F5A623]">{tx.type}</p><p className="text-slate-300">{tx.description}</p></div>
-                        <span className={`font-mono font-bold ${Number(tx.amount) >= 0 ? "text-emerald-400" : "text-rose-400"}`}>{Number(tx.amount) >= 0 ? `+$${Number(tx.amount).toFixed(2)}` : `-$${Math.abs(Number(tx.amount)).toFixed(2)}`}</span>
-                      </div>
-                    ))}
+                    {filteredTransactions.map((tx: any, i: number) => {
+                      const amt = Number(tx?.amount ?? 0);
+                      const isCredit = amt >= 0;
+                      const st = String(tx?.status || "Completed");
+                      const stLower = st.toLowerCase();
+                      const dtObj = tx?.created_at ? new Date(tx.created_at) : null;
+                      const dateLabel =
+                        dtObj && !Number.isNaN(dtObj.getTime())
+                          ? `${dtObj.toLocaleDateString("en-CA", { timeZone: "Asia/Karachi" })} · ${dtObj.toLocaleTimeString("en-US", { timeZone: "Asia/Karachi", hour: "2-digit", minute: "2-digit", hour12: true })} PKT`
+                          : "";
+                      return (
+                        <div key={tx?.id ?? i} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <p className="font-bold text-[#F5A623]">{tx?.type || "Transaction"}</p>
+                              <span
+                                className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  stLower === "completed" || stLower === "approved" || stLower === "paid" || stLower === "success"
+                                    ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+                                    : stLower.includes("pending")
+                                    ? "bg-[#F5A623]/15 text-[#F5A623] border border-[#F5A623]/30"
+                                    : "bg-slate-500/15 text-slate-300 border border-white/10"
+                                }`}
+                              >
+                                {st}
+                              </span>
+                            </div>
+                            <p className="text-slate-200">{tx?.description || "Account ledger entry"}</p>
+                            {dateLabel && <p className="text-[11px] font-mono text-slate-400">{dateLabel}</p>}
+                          </div>
+                          <span
+                            className={`font-mono font-bold text-sm ${
+                              isCredit ? "text-emerald-400" : "text-rose-400"
+                            }`}
+                          >
+                            {isCredit ? `+$${Math.abs(amt).toFixed(2)}` : `-$${Math.abs(amt).toFixed(2)}`}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
             </div>
           )}
 
-          {activeTab === "referrals" && (
-            <div className="space-y-6">
-              <div><h2 className="text-2xl font-extrabold text-white">Referrals</h2><p className="text-xs text-slate-400 mt-0.5">Earn 7% / 2% / 1% across your first 3 levels — paid straight to withdrawable balance.</p></div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {[{ lvl: "LEVEL 1", pct: "7%", sub: "$35.00 per $500" }, { lvl: "LEVEL 2", pct: "2%", sub: "$10.00 per $500" }, { lvl: "LEVEL 3", pct: "1%", sub: "$5.00 per $500" }].map((l) => (
-                  <div key={l.lvl} className="ufx-card rounded-2xl p-5 text-center space-y-1">
-                    <p className="text-[11px] uppercase text-slate-400">{l.lvl}</p>
-                    <p className="text-3xl font-black text-[#F5A623]">{l.pct}</p>
-                    <p className="text-xs text-slate-400">{l.sub}</p>
+          {activeTab === 'referrals' && (() => {
+            const directList: any[] = Array.isArray(referrals) ? referrals : [];
+            const fullTeamList: any[] =
+              Array.isArray(teamDownline) && teamDownline.length > 0
+                ? teamDownline
+                : directList.map((r: any) => ({ ...r, level: 1, sponsor: user.username || (user as any).referral_code }));
+
+            const activeReferralsCount = fullTeamList.filter(
+              (m: any) => Number(m?.trading_pool || 0) > 0
+            ).length;
+            const commissionEarned = Number(user.bonuses || 0);
+            const activeCode = String(user.referral_code || (user as any).referral_code || "");
+
+            const formatJoinedDate = (raw: any) => {
+              if (!raw) return "—";
+              const d = new Date(raw);
+              if (Number.isNaN(d.getTime())) return "—";
+              return d.toLocaleDateString("en-CA", { timeZone: "Asia/Karachi" });
+            };
+
+            return (
+              <div className="space-y-6">
+                <div>
+                  <h2 className="text-2xl font-extrabold text-white">Referrals</h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Earn 7% / 2% / 1% of every signals funding across your first 3 levels — paid straight to your withdrawable balance.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {[
+                    { lvl: "LEVEL 1", pct: "7%", desc: "People you invited", sub: "$35.00 per $500" },
+                    { lvl: "LEVEL 2", pct: "2%", desc: "Invited by your referrals", sub: "$10.00 per $500" },
+                    { lvl: "LEVEL 3", pct: "1%", desc: "3 levels below you", sub: "$5.00 per $500" },
+                  ].map((item) => (
+                    <div key={item.lvl} className="ufx-card rounded-2xl p-6 text-center space-y-1.5">
+                      <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">{item.lvl}</p>
+                      <p className="text-3xl font-black text-[#F5A623]">{item.pct}</p>
+                      <p className="text-xs text-slate-300">{item.desc}</p>
+                      <p className="text-xs text-slate-400 font-medium">{item.sub}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="ufx-card rounded-2xl p-5 flex items-center gap-4">
+                    <div className="w-10 h-10 rounded-full bg-[#F5A623]/12 border border-[#F5A623]/30 text-[#F5A623] flex items-center justify-center text-sm font-bold shrink-0">
+                      👥
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">TOTAL REFERRALS</p>
+                      <p className="text-2xl font-extrabold text-white leading-none">{fullTeamList.length}</p>
+                      <p className="text-[11px] text-slate-400">People you invited</p>
+                    </div>
                   </div>
-                ))}
+
+                  <div className="ufx-card rounded-2xl p-5 flex items-center gap-4">
+                    <div className="w-10 h-10 rounded-full bg-[#F5A623]/12 border border-[#F5A623]/30 text-[#F5A623] flex items-center justify-center text-sm font-bold shrink-0">
+                      📡
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">ACTIVE REFERRALS</p>
+                      <p className="text-2xl font-extrabold text-white leading-none">{activeReferralsCount}</p>
+                      <p className="text-[11px] text-[#F5A623]">Deployed a signal</p>
+                    </div>
+                  </div>
+
+                  <div className="ufx-card rounded-2xl p-5 flex items-center gap-4">
+                    <div className="w-10 h-10 rounded-full bg-[#F5A623]/12 border border-[#F5A623]/30 text-[#F5A623] flex items-center justify-center text-sm font-bold shrink-0">
+                      $
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">COMMISSION EARNED</p>
+                      <p className="text-2xl font-extrabold text-white leading-none">${commissionEarned.toFixed(2)}</p>
+                      <p className="text-[11px] text-emerald-400">Withdrawable, never compounded</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="ufx-card rounded-2xl p-5 space-y-4">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[#F5A623] text-sm">🎁</span>
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">INVITE &amp; EARN</h3>
+                  </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
+                    <div className="lg:col-span-8 space-y-1.5">
+                      <p className="text-xs text-slate-400">Your Referral Link</p>
+                      <div className="flex items-center gap-2.5">
+                        <input
+                          readOnly
+                          value={referralUrl}
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-slate-200"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => copyText(referralUrl, "Referral link")}
+                          aria-label="Copy referral link"
+                          className="ufx-gold-btn w-10 h-10 rounded-xl flex items-center justify-center text-sm font-bold shrink-0 cursor-pointer transition-colors"
+                        >
+                          ⧉
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="lg:col-span-4 space-y-1.5">
+                      <p className="text-xs text-slate-400">Referral Code</p>
+                      <div className="flex items-center gap-2">
+                        <input
+                          readOnly
+                          value={activeCode}
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs font-mono font-bold tracking-wider text-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => copyText(activeCode, "Referral code")}
+                          aria-label="Copy referral code"
+                          className="px-3 py-2.5 rounded-xl bg-[#090D16] hover:bg-white/5 border border-white/15 text-xs text-slate-200 shrink-0 cursor-pointer transition-colors"
+                        >
+                          ⧉
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="ufx-card rounded-2xl p-1.5 grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setReferralSubTab("direct")}
+                    className={`py-2.5 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all ${
+                      referralSubTab === "direct"
+                        ? "ufx-gold-btn text-[#07090F]"
+                        : "text-slate-300 hover:text-white hover:bg-white/[0.03]"
+                    }`}
+                  >
+                    <span>👥</span>
+                    <span>Your referrals</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReferralSubTab("team")}
+                    className={`py-2.5 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all ${
+                      referralSubTab === "team"
+                        ? "ufx-gold-btn text-[#07090F]"
+                        : "text-slate-300 hover:text-white hover:bg-white/[0.03]"
+                    }`}
+                  >
+                    <span>🧬</span>
+                    <span>My Team (downline)</span>
+                  </button>
+                </div>
+
+                {referralSubTab === "direct" ? (
+                  <div className="ufx-card rounded-2xl p-6 space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[#F5A623] text-sm">👥</span>
+                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">YOUR REFERRALS</h3>
+                      </div>
+                      <span className="text-xs text-slate-400">7% on level 1</span>
+                    </div>
+
+                    {directList.length === 0 ? (
+                      <div className="py-12 text-center space-y-2.5">
+                        <div className="w-12 h-12 rounded-full bg-[#F5A623]/10 border border-[#F5A623]/25 text-[#F5A623] flex items-center justify-center mx-auto text-lg">
+                          🔗
+                        </div>
+                        <p className="text-sm font-bold text-white">No referrals yet</p>
+                        <p className="text-xs text-slate-400">Share your link to start earning commission.</p>
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse min-w-[580px]">
+                          <thead>
+                            <tr className="border-b border-white/10 text-[11px] font-semibold text-slate-400">
+                              <th className="py-2.5 pr-4">Member</th>
+                              <th className="py-2.5 px-3">Joined</th>
+                              <th className="py-2.5 px-3">Signal Pool</th>
+                              <th className="py-2.5 pl-3 text-right">Status</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-white/5 text-xs">
+                            {directList.map((ref: any, idx: number) => {
+                              const poolVal = Number(ref?.trading_pool || 0);
+                              const isActive = poolVal > 0;
+                              return (
+                                <tr key={ref?.id ?? idx} className="hover:bg-white/[0.02]">
+                                  <td className="py-3 pr-4 font-bold text-white">
+                                    {ref?.username || ref?.email || `Referral #${idx + 1}`}
+                                  </td>
+                                  <td className="py-3 px-3 text-slate-400 font-mono text-[11px]">
+                                    {formatJoinedDate(ref?.created_at)}
+                                  </td>
+                                  <td className="py-3 px-3 text-[#F5A623] font-semibold">
+                                    ${poolVal.toFixed(2)}
+                                  </td>
+                                  <td className="py-3 pl-3 text-right">
+                                    <span
+                                      className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                                        isActive
+                                          ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+                                          : "bg-slate-500/15 text-slate-300 border border-white/10"
+                                      }`}
+                                    >
+                                      {isActive ? "Active" : "Registered"}
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="ufx-card rounded-2xl p-6 space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[#F5A623] text-sm">🧬</span>
+                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">MY TEAM (DOWNLINE)</h3>
+                      </div>
+                      <span className="text-xs text-slate-400">Levels 1–3 (7% / 2% / 1%)</span>
+                    </div>
+
+                    {fullTeamList.length === 0 ? (
+                      <div className="py-12 text-center space-y-2.5">
+                        <div className="w-12 h-12 rounded-full bg-[#F5A623]/10 border border-[#F5A623]/25 text-[#F5A623] flex items-center justify-center mx-auto text-lg">
+                          🧬
+                        </div>
+                        <p className="text-sm font-bold text-white">No downline team yet</p>
+                        <p className="text-xs text-slate-400">Your Level 1, Level 2, and Level 3 referrals will appear here automatically.</p>
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse min-w-[640px]">
+                          <thead>
+                            <tr className="border-b border-white/10 text-[11px] font-semibold text-slate-400">
+                              <th className="py-2.5 pr-4">Member</th>
+                              <th className="py-2.5 px-3">Level</th>
+                              <th className="py-2.5 px-3">Sponsor</th>
+                              <th className="py-2.5 px-3">Joined</th>
+                              <th className="py-2.5 pl-3 text-right">Signal Pool</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-white/5 text-xs">
+                            {fullTeamList.map((member: any, idx: number) => {
+                              const lvlNum = Number(member?.level || 1);
+                              const lvlRate = lvlNum === 1 ? "7%" : lvlNum === 2 ? "2%" : "1%";
+                              return (
+                                <tr key={`${lvlNum}-${member?.id ?? idx}`} className="hover:bg-white/[0.02]">
+                                  <td className="py-3 pr-4 font-bold text-white">
+                                    {member?.username || member?.email || `Member #${idx + 1}`}
+                                  </td>
+                                  <td className="py-3 px-3">
+                                    <span className="inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#F5A623]/12 text-[#F5A623] border border-[#F5A623]/25">
+                                      Level {lvlNum} ({lvlRate})
+                                    </span>
+                                  </td>
+                                  <td className="py-3 px-3 text-slate-300">{member?.sponsor || "—"}</td>
+                                  <td className="py-3 px-3 text-slate-400 font-mono text-[11px]">
+                                    {formatJoinedDate(member?.created_at)}
+                                  </td>
+                                  <td className="py-3 pl-3 text-right text-emerald-400 font-bold">
+                                    ${Number(member?.trading_pool || 0).toFixed(2)}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
-              <div className="ufx-card rounded-2xl p-5 space-y-3">
-                <p className="text-xs text-slate-400">Your Referral Link</p>
-                <div className="flex gap-2">
-                  <input readOnly value={referralUrl} className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-slate-200" />
-                  <button onClick={() => copyText(referralUrl, "Referral link")} className="ufx-gold-btn px-4 rounded-xl text-xs">📋</button>
+            );
+          })()}
+
+                    {activeTab === "offers" && (() => {
+            const liveBoost = (user as any)?.activeBoost || null;
+            const boostTiers = [
+              {
+                tier: "STARTER",
+                amount: 500,
+                priceLabel: "$500.00",
+                ctaLabel: "Fund $500.00",
+                dailySignals: "3 signals a day",
+                daysLabel: "For 3 days",
+                tradesLabel: "Up to 9 trades in total",
+                featured: false,
+                icon: "⚡",
+              },
+              {
+                tier: "PRO",
+                amount: 1000,
+                priceLabel: "$1,000.00",
+                ctaLabel: "Fund $1,000.00",
+                dailySignals: "3 signals a day",
+                daysLabel: "For 4 days",
+                tradesLabel: "Up to 12 trades in total",
+                featured: false,
+                icon: "🔥",
+              },
+              {
+                tier: "ELITE",
+                amount: 2000,
+                priceLabel: "$2,000.00 +",
+                ctaLabel: "Fund $2,000.00",
+                dailySignals: "3 signals a day",
+                daysLabel: "For 5 days",
+                tradesLabel: "Up to 15 trades in total",
+                featured: true,
+                icon: "👑",
+              },
+            ];
+
+            const handleSelectBoost = async (b: (typeof boostTiers)[number]) => {
+              try {
+                const res = await fetch("/api/dashboard/action", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    action: "activate_signal_boost",
+                    tier: b.tier,
+                    amount: b.amount,
+                  }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (res.ok && data?.ok) {
+                  notify(
+                    "success",
+                    data.message || `${b.tier} boost ($${b.amount.toFixed(2)}) selected — submit deposit to confirm.`
+                  );
+                  if (typeof openFundWithPreset === "function") {
+                    openFundWithPreset(String(b.amount), `${b.tier} Boost`);
+                  }
+                } else {
+                  notify(
+                    "error",
+                    data?.message || data?.error || "Could not record boost selection."
+                  );
+                }
+              } catch {
+                notify("error", "Network error while activating boost.");
+              }
+            };
+
+            return (
+              <div className="space-y-6">
+                <div className="rounded-2xl bg-gradient-to-r from-[#2B1D0C] via-[#171419] to-[#101522] border border-[#F5A623]/40 p-6 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F5A623]/15 border border-[#F5A623]/35 text-[#F5A623] text-[10px] font-bold">
+                      <span>✦</span>
+                      <span>Limited offer</span>
+                    </span>
+                    {liveBoost?.tier && (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 text-[10px] font-bold">
+                        <span>●</span>
+                        <span>
+                          {liveBoost.status || "Active"}: {liveBoost.tier} · {liveBoost.dailySignals || 3} signals/day
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                  <h2 className="text-2xl md:text-3xl font-black text-white">Limited Offer</h2>
+                  <p className="text-xs md:text-sm text-slate-300">Fund your Signals pool and unlock 3 signals a day.</p>
+                  <div className="pt-1">
+                    <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#090D16]/85 border border-white/10 text-[11px] text-slate-300">
+                      <span className="text-[#F5A623]">📡</span>
+                      <span>You trade 2 signals/day normally</span>
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-300">PICK YOUR BOOST</h3>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                    {boostTiers.map((b) => {
+                      const isCurrent = String(liveBoost?.tier || "").toUpperCase() === b.tier;
+                      return (
+                        <div
+                          key={b.tier}
+                          style={
+                            b.featured || isCurrent
+                              ? { boxShadow: "0 0 36px -10px rgba(245, 166, 35, 0.28)" }
+                              : undefined
+                          }
+                          className={`ufx-card rounded-2xl p-6 flex flex-col justify-between space-y-6 relative transition-all ${
+                            b.featured || isCurrent ? "border-[#F5A623]/70" : "border-white/10"
+                          }`}
+                        >
+                          {b.featured && (
+                            <span className="absolute -top-3 right-5 px-3 py-0.5 rounded-full bg-[#F5A623] text-[#07090F] text-[10px] font-extrabold">
+                              Best value
+                            </span>
+                          )}
+                          <div className="space-y-4">
+                            <div className="flex items-center justify-between">
+                              <div className="w-10 h-10 rounded-xl bg-[#F5A623]/12 border border-[#F5A623]/30 text-[#F5A623] flex items-center justify-center text-base font-bold">
+                                {b.icon}
+                              </div>
+                              {isCurrent && (
+                                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                                  {liveBoost?.status || "Selected"}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="space-y-1">
+                              <p className="text-[11px] uppercase tracking-wider font-bold text-[#F5A623]">{b.tier}</p>
+                              <p className="text-3xl font-black text-white">{b.priceLabel}</p>
+                            </div>
+
+                            <ul className="space-y-2.5 text-xs text-slate-300">
+                              <li className="flex items-center gap-2">
+                                <span className="text-emerald-400 font-bold">✓</span>
+                                <span>{b.dailySignals}</span>
+                              </li>
+                              <li className="flex items-center gap-2">
+                                <span className="text-emerald-400 font-bold">✓</span>
+                                <span>{b.daysLabel}</span>
+                              </li>
+                              <li className="flex items-center gap-2">
+                                <span className="text-emerald-400 font-bold">✓</span>
+                                <span>{b.tradesLabel}</span>
+                              </li>
+                              <li className="flex items-center gap-2 text-slate-400">
+                                <span className="text-[#F5A623]">🕒</span>
+                                <span>Starts immediately</span>
+                              </li>
+                            </ul>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleSelectBoost(b)}
+                            className={`w-full py-3 px-4 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-all ${
+                              b.featured
+                                ? "ufx-gold-btn text-[#07090F]"
+                                : "bg-[#090D16] hover:bg-white/5 text-white border border-white/15"
+                            }`}
+                          >
+                            <span>{b.ctaLabel}</span>
+                            <span>→</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="ufx-card rounded-2xl p-6 space-y-3">
+                  <h3 className="text-sm font-extrabold text-white">How it works</h3>
+                  <ul className="space-y-2 text-xs text-slate-400 list-disc pl-4">
+                    <li>Fund your Signals trading pool with the tier amount in a single deposit. The highest tier your deposit reaches is the one you get.</li>
+                    <li>Your extra signals start the moment the deposit confirms on-chain and run for the full tier period.</li>
+                    <li>Each qualifying deposit starts a fresh period. Funding again while a boost is running upgrades it or extends it to the later end date — periods don&apos;t stack.</li>
+                    <li>Extra signals are daily trading slots on the Signals page. Your pool capital, withdrawal rules and Builder rank are unaffected.</li>
+                  </ul>
                 </div>
               </div>
-            </div>
-          )}
-
-          {activeTab === "offers" && (
-            <div className="space-y-6">
-              <div className="rounded-2xl bg-gradient-to-r from-[#2B1D0C] via-[#171419] to-[#101522] border border-[#F5A623]/40 p-6 space-y-2">
-                <span className="inline-block px-3 py-1 rounded-full bg-[#F5A623]/15 border border-[#F5A623]/35 text-[#F5A623] text-[10px] font-bold">✦ Limited offer</span>
-                <h2 className="text-2xl md:text-3xl font-black text-white">Limited Offer</h2>
-                <p className="text-xs md:text-sm text-slate-300">Fund your Signals pool and unlock 3 signals a day.</p>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                {[
-                  { tier: "STARTER", amount: "500", price: "$500.00", days: "For 3 days", trades: "Up to 9 trades in total", featured: false },
-                  { tier: "PRO", amount: "1000", price: "$1,000.00", days: "For 4 days", trades: "Up to 12 trades in total", featured: false },
-                  { tier: "ELITE", amount: "2000", price: "$2,000.00 +", days: "For 5 days", trades: "Up to 15 trades in total", featured: true },
-                ].map((b) => (
-                  <div key={b.tier} className={`ufx-card rounded-2xl p-6 flex flex-col justify-between space-y-6 relative ${b.featured ? "border-[#F5A623]" : ""}`}>
-                    {b.featured && <span className="absolute -top-3 right-5 px-3 py-0.5 rounded-full bg-[#F5A623] text-[#07090F] text-[10px] font-extrabold">Best value</span>}
-                    <div className="space-y-3">
-                      <p className="text-[11px] uppercase tracking-wider text-slate-400">{b.tier}</p>
-                      <p className="text-2xl md:text-3xl font-black text-white">{b.price}</p>
-                      <ul className="space-y-2 text-xs text-slate-300">
-                        <li>✓ <strong>3 signals</strong> a day</li>
-                        <li>✓ <strong>{b.days}</strong></li>
-                        <li>✓ <strong>{b.trades}</strong></li>
-                      </ul>
-                    </div>
-                    <button onClick={() => openFundWithPreset(b.amount, `${b.tier} Boost`)} className={`w-full py-3 rounded-xl text-xs font-bold ${b.featured ? "ufx-gold-btn" : "bg-[#111726] border border-white/15 text-white"}`}>
-                      Fund ${Number(b.amount).toLocaleString()}.00 →
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {activeTab === "wallet" && (() => {
             const walletHistory = transactions.filter((t) => {
@@ -3070,10 +4005,87 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                   </div>
                 </div>
 
-                <div className="ufx-card rounded-2xl p-6 space-y-4">
-                  <h3 className="text-base font-bold text-white">Lock in compounding</h3>
-                  <p className="text-xs text-slate-400">Choose a term of 30 / 90 / 120 / 180 / 365 days. During it your trade profit is added to your trading pool and staked again.</p>
-                  <button onClick={() => setCompoundModal(true)} className="ufx-gold-btn w-full py-3 rounded-xl text-xs cursor-pointer">🔒 Choose a term</button>
+                <div className="rounded-2xl bg-gradient-to-r from-[#23190B] via-[#121726] to-[#0D1322] border border-[#F5A623]/35 p-6 space-y-4">
+                  {(() => {
+                    const activeLocksList = (Array.isArray(locks) ? locks : []).filter(
+                      (l: any) =>
+                        String(l?.status || "Active").toLowerCase() === "active" &&
+                        (!l?.unlock_at || Date.parse(String(l.unlock_at)) > Date.now())
+                    );
+                    const totalLockedAmt = activeLocksList.reduce(
+                      (acc: number, l: any) => acc + Number(l?.amount || 0),
+                      0
+                    );
+                    return (
+                      <>
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="space-y-1">
+                            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#F5A623]/15 border border-[#F5A623]/30 text-[#F5A623] text-[10px] font-bold">
+                              <span>🔒</span>
+                              <span>AUTO-COMPOUNDING VAULT</span>
+                            </div>
+                            <h3 className="text-base font-extrabold text-white">Lock in compounding</h3>
+                            <p className="text-xs text-slate-300 max-w-2xl">
+                              Choose a term of 30 / 90 / 120 / 180 / 365 days. During it your trade profit is added to your trading pool and staked again.
+                            </p>
+                          </div>
+                          <div className="rounded-xl bg-[#090D16]/90 border border-white/10 px-4 py-2.5 text-right">
+                            <p className="text-[10px] uppercase tracking-wider text-slate-400">Active Locked Balance</p>
+                            <p className="text-lg font-black font-mono text-[#F5A623]">
+                              ${totalLockedAmt.toFixed(2)}
+                            </p>
+                            <p className="text-[10px] text-emerald-400 font-semibold">
+                              {activeLocksList.length} active lock{activeLocksList.length === 1 ? "" : "s"}
+                            </p>
+                          </div>
+                        </div>
+
+                        {activeLocksList.length > 0 && (
+                          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
+                            {activeLocksList.map((l: any) => (
+                              <div
+                                key={l.id}
+                                className="rounded-xl bg-[#090D16]/85 border border-[#F5A623]/25 p-3.5 flex items-center justify-between gap-3 text-xs"
+                              >
+                                <div>
+                                  <p className="font-mono font-extrabold text-white">
+                                    ${Number(l.amount || 0).toFixed(2)}{" "}
+                                    <span className="text-[#F5A623]">· {l.term_days}d</span>
+                                  </p>
+                                  <p className="text-[10px] text-slate-400 mt-0.5">
+                                    Unlocks:{" "}
+                                    {l.unlock_at
+                                      ? new Date(l.unlock_at).toLocaleDateString("en-US", {
+                                          month: "short",
+                                          day: "numeric",
+                                          year: "numeric",
+                                        })
+                                      : "—"}
+                                  </p>
+                                </div>
+                                <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[10px] font-bold">
+                                  Active
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!compoundAmount) {
+                              setCompoundAmount(String(Math.max(50, Math.floor(user.trading_pool || 0))));
+                            }
+                            setCompoundModal(true);
+                          }}
+                          className="ufx-gold-btn w-full py-3 rounded-xl text-xs font-extrabold cursor-pointer"
+                        >
+                          🔒 Choose a term
+                        </button>
+                      </>
+                    );
+                  })()}
                 </div>
 
                 <div className="ufx-card rounded-2xl p-5 md:p-6 space-y-4 overflow-x-auto">
@@ -3805,32 +4817,182 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
         </div>
       )}
 
-            {withdrawModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="ufx-card rounded-2xl max-w-md w-full p-6 space-y-4 border-[#F5A623]/45">
-            <div className="flex justify-between"><h3 className="text-base font-extrabold text-white">Withdraw USDT (BEP20)</h3><button onClick={() => setWithdrawModal(false)}>✕</button></div>
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <button onClick={() => setWithdrawSource("profit")} className={`p-3 rounded-xl border text-left ${withdrawSource === "profit" ? "border-[#F5A623] bg-[#F5A623]/15" : "border-white/10"}`}>Profit (0% fee)</button>
-              <button onClick={() => setWithdrawSource("capital")} className={`p-3 rounded-xl border text-left ${withdrawSource === "capital" ? "border-[#F5A623] bg-[#F5A623]/15" : "border-white/10"}`}>Capital (20% bot fee)</button>
+            {withdrawModal && (() => {
+        const activeWdLocks = (Array.isArray(locks) ? locks : []).filter(
+          (l: any) =>
+            String(l?.status || "Active").toLowerCase() === "active" &&
+            (!l?.unlock_at || Date.parse(String(l.unlock_at)) > Date.now())
+        );
+        const totalWdLocked = activeWdLocks.reduce((sum: number, l: any) => sum + Number(l?.amount || 0), 0);
+        const earliestUnlockMs = activeWdLocks.reduce((min: number, l: any) => {
+          const ms = l?.unlock_at ? Date.parse(String(l.unlock_at)) : NaN;
+          if (!Number.isFinite(ms)) return min;
+          return min === 0 || ms < min ? ms : min;
+        }, 0);
+        const unlockDateLabel = earliestUnlockMs
+          ? new Date(earliestUnlockMs).toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            })
+          : "";
+        const unlockedProfit = Number(user.withdrawable_balance || 0);
+        const unlockedPool = Number(user.trading_pool || 0);
+        const fullyLocked = totalWdLocked > 0 && unlockedProfit < 20 && unlockedPool < 20;
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setWithdrawModal(false)}>
+            <div className="rounded-2xl bg-[#0D121E] border border-[#F5A623]/45 max-w-md w-full p-6 space-y-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                <h3 className="text-base font-extrabold text-white">Withdraw USDT (BEP20)</h3>
+                <button type="button" onClick={() => setWithdrawModal(false)} className="px-2.5 py-1 rounded-lg bg-white/5 text-slate-300 text-xs cursor-pointer">✕</button>
+              </div>
+
+              {totalWdLocked > 0 && (
+                <div className="rounded-xl bg-amber-500/12 border border-amber-400/40 p-3.5 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-extrabold text-amber-300 flex items-center gap-1.5">
+                      <span>🔒</span>
+                      <span>Compounding Lock Active</span>
+                    </span>
+                    <span className="font-mono font-bold text-amber-200">${totalWdLocked.toFixed(2)} Locked</span>
+                  </div>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    {fullyLocked
+                      ? `Your entire balance ($${totalWdLocked.toFixed(2)}) is locked in auto-compounding. Withdrawals are locked until ${unlockDateLabel || "term completion"}.`
+                      : `$${totalWdLocked.toFixed(2)} is locked in compounding until ${unlockDateLabel || "term completion"}. Only your unlocked balance below can be withdrawn right now.`}
+                  </p>
+                  <div className="flex items-center justify-between pt-1 text-[11px] font-mono text-slate-300 border-t border-white/10">
+                    <span>Unlocked Profit: <strong className="text-emerald-400">${unlockedProfit.toFixed(2)}</strong></span>
+                    <span>Unlocked Pool: <strong className="text-white">${unlockedPool.toFixed(2)}</strong></span>
+                  </div>
+                </div>
+              )}
+
+              {fullyLocked ? (
+                <div className="space-y-3 pt-1">
+                  <button
+                    type="button"
+                    disabled
+                    className="w-full py-3 rounded-xl bg-white/5 border border-amber-400/30 text-amber-300 text-xs font-extrabold cursor-not-allowed"
+                  >
+                    🔒 Withdrawals Locked Until {unlockDateLabel || "Term End"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWithdrawModal(false)}
+                    className="w-full py-2.5 rounded-xl bg-[#090D16] hover:bg-white/5 border border-white/10 text-slate-300 text-xs font-semibold cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setWithdrawSource("profit")}
+                      className={`p-3 rounded-xl border text-left cursor-pointer ${withdrawSource === "profit" ? "border-[#F5A623] bg-[#F5A623]/15" : "border-white/10"}`}
+                    >
+                      <p className="font-bold text-white">Profit (0% fee)</p>
+                      <p className="text-[10px] font-mono text-emerald-400 mt-0.5">${unlockedProfit.toFixed(2)} avail</p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWithdrawSource("capital")}
+                      className={`p-3 rounded-xl border text-left cursor-pointer ${withdrawSource === "capital" ? "border-[#F5A623] bg-[#F5A623]/15" : "border-white/10"}`}
+                    >
+                      <p className="font-bold text-white">Capital (20% bot fee)</p>
+                      <p className="text-[10px] font-mono text-slate-300 mt-0.5">${unlockedPool.toFixed(2)} avail</p>
+                    </button>
+                  </div>
+                  <input type="number" value={withdrawAmount} onChange={(e) => setWithdrawAmount(e.target.value)} placeholder="Amount (Min $20)" className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs font-mono text-white" />
+                  <input type="password" maxLength={6} value={withdrawPin} onChange={(e) => setWithdrawPin(e.target.value)} placeholder="Withdrawal PIN" className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs text-white" />
+                  <button type="button" onClick={() => runAction("withdraw_request", { amount: withdrawAmount, source: withdrawSource, pin: withdrawPin }, () => setWithdrawModal(false))} className="ufx-gold-btn w-full py-3 rounded-xl text-xs font-extrabold cursor-pointer">Submit Withdrawal</button>
+                </>
+              )}
             </div>
-            <input type="number" value={withdrawAmount} onChange={(e) => setWithdrawAmount(e.target.value)} placeholder="Amount (Min $20)" className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs font-mono text-white" />
-            <input type="password" maxLength={6} value={withdrawPin} onChange={(e) => setWithdrawPin(e.target.value)} placeholder="Withdrawal PIN" className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs text-white" />
-            <button onClick={() => runAction("withdraw_request", { amount: withdrawAmount, source: withdrawSource, pin: withdrawPin }, () => setWithdrawModal(false))} className="ufx-gold-btn w-full py-3 rounded-xl text-xs">Submit Withdrawal</button>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {compoundModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="ufx-card rounded-2xl max-w-md w-full p-6 space-y-4 border-[#F5A623]/45">
-            <div className="flex justify-between"><h3 className="text-base font-extrabold text-white">Lock in Compounding</h3><button onClick={() => setCompoundModal(false)}>✕</button></div>
-            <div className="flex flex-wrap gap-2">
-              {[30, 90, 120, 180, 365].map((d) => (
-                <button key={d} onClick={() => setCompoundTerm(d)} className={`px-3 py-1.5 rounded-xl text-xs font-bold ${compoundTerm === d ? "ufx-gold-btn" : "bg-[#090D16] border border-white/10"}`}>{d}d</button>
-              ))}
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setCompoundModal(false)}>
+          <div className="rounded-2xl bg-[#0D121E] border border-[#F5A623]/45 max-w-md w-full p-6 space-y-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div>
+                <h3 className="text-base font-extrabold text-white">Lock in Compounding</h3>
+                <p className="text-[11px] text-slate-400">Auto-reinvest profits &amp; lock term for {compoundTerm} days</p>
+              </div>
+              <button type="button" onClick={() => setCompoundModal(false)} className="px-2.5 py-1 rounded-lg bg-white/5 text-slate-300 text-xs cursor-pointer">✕</button>
             </div>
-            <input type="number" value={compoundAmount} onChange={(e) => setCompoundAmount(e.target.value)} placeholder="Amount ($)" className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs font-mono text-white" />
-            <button onClick={() => runAction("compound_lock", { amount: compoundAmount, termDays: compoundTerm }, () => setCompoundModal(false))} className="ufx-gold-btn w-full py-3 rounded-xl text-xs">Confirm Lock</button>
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Select Lock Duration</label>
+              <div className="grid grid-cols-5 gap-2">
+                {[30, 90, 120, 180, 365].map((d) => (
+                  <button
+                    type="button"
+                    key={d}
+                    onClick={() => setCompoundTerm(d)}
+                    className={`py-2 rounded-xl text-xs font-extrabold cursor-pointer transition-all ${
+                      compoundTerm === d
+                        ? "ufx-gold-btn text-[#07090F]"
+                        : "bg-[#090D16] text-slate-300 border border-white/10 hover:border-[#F5A623]/40"
+                    }`}
+                  >
+                    {d}d
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#090D16] border border-white/10 p-3 flex items-center justify-between text-xs">
+              <div>
+                <p className="text-[10px] uppercase text-slate-400">Trading Pool Available</p>
+                <p className="font-mono font-bold text-[#F5A623] mt-0.5">${Number(user.trading_pool || 0).toFixed(2)}</p>
+              </div>
+              <div className="text-right">
+                <p className="text-[10px] uppercase text-slate-400">Available Profit</p>
+                <p className="font-mono font-bold text-emerald-400 mt-0.5">${Number(user.withdrawable_balance || 0).toFixed(2)}</p>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-slate-400">Lock Amount ($)</span>
+                <button
+                  type="button"
+                  onClick={() => setCompoundAmount(String(Number(user.trading_pool || 0)))}
+                  className="text-[#F5A623] font-bold hover:underline cursor-pointer"
+                >
+                  Max Pool
+                </button>
+              </div>
+              <input
+                type="number"
+                min="1"
+                step="0.01"
+                value={compoundAmount}
+                onChange={(e) => setCompoundAmount(e.target.value)}
+                placeholder="Amount ($)"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs font-mono text-white"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                runAction(
+                  "compound_lock",
+                  { amount: compoundAmount, termDays: compoundTerm, source: "pool" },
+                  () => setCompoundModal(false)
+                )
+              }
+              className="ufx-gold-btn w-full py-3 rounded-xl text-xs font-extrabold cursor-pointer"
+            >
+              Confirm Lock ({compoundTerm}d)
+            </button>
           </div>
         </div>
       )}

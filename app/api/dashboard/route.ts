@@ -197,9 +197,47 @@ export async function GET(req: NextRequest) {
       }
     };
 
-    const [txRows, refRows, ticketRows, lockRows] = await Promise.all([
+
+    const releaseExpiredLocks = async (uid: number) => {
+      try {
+        const expRes = await pool.query(
+          `SELECT id, amount, term_days FROM ufx_compounding_locks
+           WHERE user_id = $1 AND LOWER(COALESCE(status, 'Active')) = 'active' AND unlock_at <= NOW()`,
+          [uid]
+        );
+        for (const row of expRes.rows || []) {
+          const amt = Number(row.amount || 0);
+          const upd = await pool.query(
+            `UPDATE ufx_compounding_locks SET status = 'Unlocked'
+             WHERE id = $1 AND LOWER(COALESCE(status, 'Active')) = 'active' RETURNING id`,
+            [row.id]
+          );
+          if (upd.rowCount && upd.rowCount > 0 && amt > 0) {
+            await pool.query(
+              "UPDATE users SET trading_pool = COALESCE(trading_pool, 0) + $2 WHERE id = $1",
+              [uid, amt]
+            );
+            await pool.query(
+              `INSERT INTO ufx_transactions (user_id, type, description, amount, status, tx_hash, created_at)
+               VALUES ($1, 'Compounding Unlock', $2, $3, 'Completed', $4, NOW())`,
+              [
+                uid,
+                `Compounding lock #${row.id} (${row.term_days}d) completed & unlocked to Trading Pool`,
+                amt,
+                `CMP-UNLOCK-${row.id}-${Date.now()}`,
+              ]
+            ).catch(() => {});
+          }
+        }
+      } catch {}
+    };
+    await releaseExpiredLocks(Number(u.id));
+
+    const [txRows, refRows, l2Rows, l3Rows, ticketRows, lockRows] = await Promise.all([
       safeQuery("SELECT * FROM ufx_transactions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50", [u.id]),
-      safeQuery("SELECT id, username, email, trading_pool, created_at FROM users WHERE referred_by = $1 ORDER BY created_at DESC", [refCode]),
+      safeQuery('SELECT id, username, email, trading_pool, referral_code, referred_by, created_at FROM users WHERE referred_by = $1 ORDER BY created_at DESC', [refCode]),
+      safeQuery('SELECT u2.id, u2.username, u2.email, u2.trading_pool, u2.referral_code, u2.referred_by, u2.created_at, u1.username AS sponsor_username FROM users u2 INNER JOIN users u1 ON u2.referred_by = u1.referral_code WHERE u1.referred_by = $1 ORDER BY u2.created_at DESC', [refCode]),
+      safeQuery('SELECT u3.id, u3.username, u3.email, u3.trading_pool, u3.referral_code, u3.referred_by, u3.created_at, u2.username AS sponsor_username FROM users u3 INNER JOIN users u2 ON u3.referred_by = u2.referral_code INNER JOIN users u1 ON u2.referred_by = u1.referral_code WHERE u1.referred_by = $1 ORDER BY u3.created_at DESC', [refCode]),
       safeQuery("SELECT * FROM ufx_support_tickets WHERE user_id = $1 ORDER BY created_at DESC", [u.id]),
       safeQuery("SELECT * FROM ufx_compounding_locks WHERE user_id = $1 ORDER BY created_at DESC", [u.id]),
     ]);
@@ -237,8 +275,45 @@ export async function GET(req: NextRequest) {
       },
       transactions: txRows,
       referrals: refRows,
+      teamDownline: [
+        ...(Array.isArray(refRows) ? refRows : []).map((r: any) => ({ ...r, level: 1, sponsor: u.username || refCode })),
+        ...(Array.isArray(l2Rows) ? l2Rows : []).map((r: any) => ({ ...r, level: 2, sponsor: r.sponsor_username || r.referred_by || '' })),
+        ...(Array.isArray(l3Rows) ? l3Rows : []).map((r: any) => ({ ...r, level: 3, sponsor: r.sponsor_username || r.referred_by || '' })),
+      ],
       tickets: ticketRows,
       locks: lockRows,
+      activeBoost: await (async () => {
+        try {
+          const bRes = await pool.query(
+            `SELECT id, details, created_at FROM ufx_user_logs
+             WHERE user_id = $1 AND action_type IN ('Signal Boost Selected', 'Signal Boost Activated')
+             ORDER BY created_at DESC LIMIT 1`,
+            [u.id]
+          );
+          const row = bRes.rows?.[0];
+          if (!row?.details) return null;
+          const map: Record<string, string> = {};
+          for (const part of String(row.details).split("|")) {
+            const idx = part.indexOf("=");
+            if (idx > 0) map[part.slice(0, idx).trim()] = part.slice(idx + 1).trim();
+          }
+          if (!map.BOOST_TIER) return null;
+          const expMs = map.EXPIRES ? Date.parse(map.EXPIRES) : NaN;
+          if (Number.isFinite(expMs) && expMs <= Date.now()) return null;
+          return {
+            tier: map.BOOST_TIER,
+            amount: Number(map.AMOUNT || 0),
+            dailySignals: Number(map.DAILY_SIGNALS || 3),
+            days: Number(map.DAYS || 3),
+            maxTrades: Number(map.MAX_TRADES || 9),
+            activatedAt: row.created_at || null,
+            expiresAt: map.EXPIRES || null,
+            status: map.STATUS || "Active",
+          };
+        } catch {
+          return null;
+        }
+      })(),
     });
   } catch {
     return NextResponse.json(defaultPayload());

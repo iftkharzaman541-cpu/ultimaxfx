@@ -107,6 +107,24 @@ export async function POST(req: NextRequest) {
       if (amount < 20) return NextResponse.json({ error: "Minimum withdrawal is $20.00 USDT." }, { status: 400 });
 
       const avail = source === "capital" ? Number(user.trading_pool || 0) : Number(user.withdrawable_balance || 0);
+      if (avail <= 0) {
+        const lockCheck = await pool.query(
+          `SELECT COALESCE(SUM(amount), 0)::float AS locked_total, MIN(unlock_at) AS next_unlock
+           FROM ufx_compounding_locks
+           WHERE user_id = $1 AND LOWER(COALESCE(status, 'Active')) = 'active' AND unlock_at > NOW()`,
+          [userId]
+        ).catch(() => ({ rows: [{ locked_total: 0, next_unlock: null }] }));
+        const lockedTotal = Number(lockCheck.rows?.[0]?.locked_total || 0);
+        if (lockedTotal > 0) {
+          const dt = lockCheck.rows?.[0]?.next_unlock
+            ? new Date(lockCheck.rows[0].next_unlock).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+            : "term completion";
+          return NextResponse.json(
+            { error: `Your $${lockedTotal.toFixed(2)} balance is locked in compounding until ${dt}.` },
+            { status: 400 }
+          );
+        }
+      }
       if (amount > avail) return NextResponse.json({ error: "Insufficient balance." }, { status: 400 });
 
       const fee = source === "capital" ? amount * 0.2 : 0;
@@ -147,13 +165,79 @@ export async function POST(req: NextRequest) {
     }
     if (action === "compound_lock") {
       const amount = Number(payload?.amount || 0);
-      const termDays = Number(payload?.termDays || 30);
-      if (![30, 90, 120, 180, 365].includes(termDays)) return NextResponse.json({ error: "Invalid lock term." }, { status: 400 });
-      if (amount <= 0 || amount > Number(user.withdrawable_balance || 0)) return NextResponse.json({ error: "Insufficient withdrawable profit." }, { status: 400 });
-      await pool.query("UPDATE users SET withdrawable_balance = withdrawable_balance - $1, trading_pool = trading_pool + $1 WHERE id = $2", [amount, userId]);
-      await pool.query("INSERT INTO ufx_compounding_locks (user_id, amount, term_days, unlock_at) VALUES ($1,$2,$3, NOW() + ($4 || ' days')::interval)", [userId, amount, termDays, String(termDays)]);
-      await pool.query("INSERT INTO ufx_transactions (user_id, type, description, amount, status) VALUES ($1,$2,$3,$4,$5)", [userId, "Compound", `Compounded $${amount.toFixed(2)} (${termDays} days)`, amount, "Completed"]);
-      return NextResponse.json({ ok: true, message: `$${amount.toFixed(2)} compounded for ${termDays} days.` });
+      const termDays = Number(payload?.termDays || 0);
+      const source = String(payload?.source || "pool").toLowerCase() === "profit" ? "profit" : "pool";
+      if (![30, 90, 120, 180, 365].includes(termDays)) {
+        return NextResponse.json({ error: "Invalid lock term. Choose 30, 90, 120, 180, or 365 days." }, { status: 400 });
+      }
+      const poolBal = Number(user.trading_pool || 0);
+      const profitBal = Number(user.withdrawable_balance || 0);
+      const availBal = source === "profit" ? profitBal : poolBal;
+      if (!Number.isFinite(amount) || amount <= 0 || amount > availBal) {
+        return NextResponse.json(
+          {
+            error:
+              source === "profit"
+                ? `Insufficient available balance ($${profitBal.toFixed(2)}).`
+                : `Insufficient trading pool balance ($${poolBal.toFixed(2)}).`,
+          },
+          { status: 400 }
+        );
+      }
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS ufx_compounding_locks (
+          id SERIAL PRIMARY KEY,
+          user_id INTEGER NOT NULL,
+          amount NUMERIC(14,2) NOT NULL,
+          term_days INTEGER NOT NULL,
+          status VARCHAR(32) DEFAULT 'Active',
+          unlock_at TIMESTAMP NOT NULL,
+          created_at TIMESTAMP DEFAULT NOW()
+        )
+      `);
+
+      const lockRes = await pool.query(
+        `INSERT INTO ufx_compounding_locks (user_id, amount, term_days, status, unlock_at, created_at)
+         VALUES ($1, $2, $3, 'Active', NOW() + ($4 || ' days')::INTERVAL, NOW())
+         RETURNING id, amount, term_days, status, unlock_at, created_at`,
+        [userId, amount, termDays, String(termDays)]
+      );
+
+      if (source === "profit") {
+        await pool.query(
+          "UPDATE users SET withdrawable_balance = withdrawable_balance - $1, trading_pool = trading_pool + $1 WHERE id = $2",
+          [amount, userId]
+        );
+      } else {
+        await pool.query(
+          "UPDATE users SET trading_pool = GREATEST(0, trading_pool - $1) WHERE id = $2",
+          [amount, userId]
+        );
+      }
+
+      await pool.query(
+        "INSERT INTO ufx_transactions (user_id, type, description, amount, status) VALUES ($1,$2,$3,$4,$5)",
+        [
+          userId,
+          "Compound Lock",
+          `Locked $${amount.toFixed(2)} (${source === "profit" ? "Available -> Pool" : "Trading Pool"}) for ${termDays} days — auto-compounding enabled`,
+          amount,
+          "Active",
+        ]
+      );
+
+      await logUserEvent(
+        Number(userId),
+        "Compounding Lock Activated",
+        `Locked $${amount.toFixed(2)} for ${termDays} days from ${source === "profit" ? "Available Balance" : "Trading Pool"}`
+      );
+
+      return NextResponse.json({
+        ok: true,
+        message: `Locked $${amount.toFixed(2)} for ${termDays} days — compounding active.`,
+        lock: lockRes.rows?.[0] || null,
+      });
     }
 
     if (action === "toggle_ai") {
@@ -309,6 +393,72 @@ export async function POST(req: NextRequest) {
       if (!subject || !message) return NextResponse.json({ error: "Subject & message required." }, { status: 400 });
       await pool.query("INSERT INTO ufx_support_tickets (user_id, subject, message) VALUES ($1,$2,$3)", [userId, subject, message]);
       return NextResponse.json({ ok: true, message: "Support message sent." });
+    }
+
+        if (action === "activate_signal_boost") {
+      const tierRaw = String(payload?.tier || "STARTER").toUpperCase();
+      const presetMap: Record<string, { tier: string; amount: number; days: number; maxTrades: number; dailySignals: number }> = {
+        STARTER: { tier: "STARTER", amount: 500, days: 3, maxTrades: 9, dailySignals: 3 },
+        PRO: { tier: "PRO", amount: 1000, days: 4, maxTrades: 12, dailySignals: 3 },
+        ELITE: { tier: "ELITE", amount: 2000, days: 5, maxTrades: 15, dailySignals: 3 },
+      };
+      const cfg = presetMap[tierRaw] || presetMap.STARTER;
+      const customAmount = Number(payload?.amount);
+      const finalAmount = Number.isFinite(customAmount) && customAmount >= cfg.amount ? customAmount : cfg.amount;
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS ufx_user_logs (
+          id SERIAL PRIMARY KEY,
+          user_id INTEGER NOT NULL,
+          action_type VARCHAR(100) NOT NULL,
+          details TEXT,
+          actor VARCHAR(100) DEFAULT 'User',
+          created_at TIMESTAMP DEFAULT NOW()
+        )
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS ufx_transactions (
+          id SERIAL PRIMARY KEY,
+          user_id INTEGER NOT NULL,
+          type VARCHAR(80) NOT NULL,
+          amount NUMERIC(14,2) NOT NULL,
+          status VARCHAR(60) DEFAULT 'Pending Confirmation',
+          description TEXT,
+          created_at TIMESTAMP DEFAULT NOW()
+        )
+      `);
+
+      const now = new Date();
+      const expires = new Date(now.getTime() + cfg.days * 86400000);
+      const activeBoost = {
+        tier: cfg.tier,
+        amount: finalAmount,
+        dailySignals: cfg.dailySignals,
+        days: cfg.days,
+        maxTrades: cfg.maxTrades,
+        activatedAt: now.toISOString(),
+        expiresAt: expires.toISOString(),
+        status: "Active",
+      };
+
+      const detailsMsg = `BOOST_TIER=${cfg.tier}|AMOUNT=${finalAmount}|DAYS=${cfg.days}|DAILY_SIGNALS=${cfg.dailySignals}|MAX_TRADES=${cfg.maxTrades}|EXPIRES=${expires.toISOString()}`;
+
+      await pool.query(
+        `INSERT INTO ufx_user_logs (user_id, action_type, details, actor, created_at) VALUES ($1, 'Signal Boost Selected', $2, 'User', NOW())`,
+        [userId, detailsMsg]
+      );
+
+      await pool.query(
+        `INSERT INTO ufx_transactions (user_id, type, amount, status, description, created_at)
+         VALUES ($1, 'Signal Boost Funding', $2, 'Pending Confirmation', $3, NOW())`,
+        [userId, finalAmount, `${cfg.tier} Boost ($${finalAmount.toFixed(2)}) — ${cfg.dailySignals} signals/day for ${cfg.days} days (up to ${cfg.maxTrades} trades)`]
+      );
+
+      return NextResponse.json({
+        ok: true,
+        message: `${cfg.tier} boost ($${finalAmount.toFixed(2)}) selected — ${cfg.dailySignals} signals/day for ${cfg.days} days.`,
+        activeBoost,
+      });
     }
 
     return NextResponse.json({ error: "Invalid action" }, { status: 400 });

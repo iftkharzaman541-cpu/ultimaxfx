@@ -61,7 +61,8 @@ export default function AdminShell({
         stats: json.stats || EMPTY_ADMIN_PAYLOAD.stats,
         users: json.users || [],
         transactions: json.transactions || [],
-      });
+        userLogs: json.userLogs || [],
+      } as any);
     } catch {
       if (!silent) notify("err", "Network error loading admin data.");
     } finally {
@@ -75,7 +76,7 @@ export default function AdminShell({
       if (typeof document === "undefined" || document.visibilityState === "visible") {
         refresh({ silent: true });
       }
-    }, 3000);
+    }, 15000);
     const onVisible = () => {
       if (document.visibilityState === "visible") {
         refresh({ silent: true });

@@ -34,6 +34,74 @@ export async function POST(req: NextRequest) {
       )
     `);
 
+    if (body.action === "unlock_compound") {
+      const targetLockId = body.lockId ? Number(body.lockId) : null;
+      const lockRows = targetLockId
+        ? (
+            await pool.query(
+              `SELECT id, amount, term_days FROM ufx_compounding_locks
+               WHERE id = $1 AND user_id = $2 AND LOWER(COALESCE(status, 'Active')) = 'active'`,
+              [targetLockId, Number(userId)]
+            )
+          ).rows
+        : (
+            await pool.query(
+              `SELECT id, amount, term_days FROM ufx_compounding_locks
+               WHERE user_id = $1 AND LOWER(COALESCE(status, 'Active')) = 'active'
+               ORDER BY id ASC`,
+              [Number(userId)]
+            )
+          ).rows;
+
+      if (!lockRows || lockRows.length === 0) {
+        return NextResponse.json(
+          { error: "No active compounding lock found for this user." },
+          { status: 400 }
+        );
+      }
+
+      let totalUnlocked = 0;
+      for (const lk of lockRows) {
+        const amt = Number(lk.amount || 0);
+        const updLock = await pool.query(
+          `UPDATE ufx_compounding_locks SET status = 'Unlocked'
+           WHERE id = $1 AND LOWER(COALESCE(status, 'Active')) = 'active' RETURNING id`,
+          [lk.id]
+        );
+        if (updLock.rowCount && updLock.rowCount > 0 && amt > 0) {
+          totalUnlocked += amt;
+          await pool.query(
+            "UPDATE users SET trading_pool = COALESCE(trading_pool, 0) + $2 WHERE id = $1",
+            [Number(userId), amt]
+          );
+          await pool.query(
+            `INSERT INTO ufx_transactions (user_id, type, description, amount, status, tx_hash, created_at)
+             VALUES ($1, 'Compounding Unlocked', $2, $3, 'Completed', $4, NOW())`,
+            [
+              Number(userId),
+              `Early compounding unlock by Admin (Lock #${lk.id}, ${lk.term_days}d)`,
+              amt,
+              `ADMIN-UNLOCK-${lk.id}-${Date.now()}`,
+            ]
+          ).catch(() => {});
+        }
+      }
+
+      await pool.query(
+        "INSERT INTO ufx_user_logs (user_id, action_type, details, actor, created_at) VALUES ($1, $2, $3, 'Admin', NOW())",
+        [
+          Number(userId),
+          "Compounding Unlocked by Admin",
+          `Unlocked $${totalUnlocked.toFixed(2)} early into Trading Pool${targetLockId ? ` (Lock #${targetLockId})` : ""}.`,
+        ]
+      );
+
+      return NextResponse.json({
+        ok: true,
+        message: `Unlocked $${totalUnlocked.toFixed(2)} compounding balance to Trading Pool.`,
+      });
+    }
+
     const prevRes = await pool.query(
       "SELECT withdrawal_wallet, withdrawal_wallet_label FROM users WHERE id = $1 LIMIT 1",
       [Number(userId)]
