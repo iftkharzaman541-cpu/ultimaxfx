@@ -673,22 +673,45 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   const [notifMenuOpen, setNotifMenuOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const notifMenuRef = useRef<HTMLDivElement | null>(null);
-  const [notificationsList, setNotificationsList] = useState([
-    {
-      id: "ultimaxfx-promo-2026",
-      unread: true,
-      title: "🚀 🔥 ULTIMAXFX SPECIAL PROMOTIONAL OFFER IS HERE! 🔥 🚀",
-      body: `The wait is over! UltimaxFX Signal Trading is giving everyone an exciting opportunity to join our growing trading community through a special promotional offer running until 30TH NOVEMBER 2026. At UltimaxFX, we focus on live market trading across multiple financial markets, including: 📊 Forex ₿ Cryptocurrency 📈 Stocks 💎 Commodities Our platform promotes live signal trading, giving members access to trading signals designed to help them participate in different market opportunities. 🎁 SPECIAL PROMOTIONAL REWARDS For a limited period, new members can enjoy additional daily signal offers depending on their activation level: 💚 $50 ACTIVATION - 3 signals daily. - Extra signal offer for 3 days. 💙 $1,000 ACTIVATION - 3 signals daily. - Extra signal offer for 6 days.`,
-    },
-    {
-      id: "ultimaxfx-live-desk",
-      unread: true,
-      title: "⚡ Live Signal Execution & Instant Pool Ready",
-      body: "Your UltimaxFX trading pool, live signals feed, and instant USDT settlement options are active and ready.",
-    },
-  ]);
+  type DashboardNotif = { id: string; unread: boolean; title: string; body: string };
+  const [notificationsList, setNotificationsList] = useState<DashboardNotif[]>([]);
+  const [readNotifIds, setReadNotifIds] = useState<string[]>([]);
 
-  const unreadNotifCount = notificationsList.filter((n) => n.unread).length;
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem("ufx_read_notif_ids") || "[]");
+      if (Array.isArray(saved)) {
+        setReadNotifIds(saved.map((x: unknown) => String(x || "")).filter(Boolean));
+      }
+    } catch {}
+  }, []);
+
+  const markNotifRead = (id: string) => {
+    setReadNotifIds((prev) => {
+      const next = prev.includes(id) ? prev : [...prev, id];
+      try {
+        window.localStorage.setItem("ufx_read_notif_ids", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    setNotificationsList((prev) => prev.filter((n) => n.id !== id));
+  };
+
+  const markAllNotifsRead = () => {
+    setReadNotifIds((prev) => {
+      const next = Array.from(new Set([...prev, ...notificationsList.map((n) => n.id)]));
+      try {
+        window.localStorage.setItem("ufx_read_notif_ids", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    setNotificationsList([]);
+  };
+
+  const unreadNotifications = notificationsList.filter(
+    (n) => n.unread && !readNotifIds.includes(n.id)
+  );
+  const unreadNotifCount = unreadNotifications.length;
 
   useEffect(() => {
     if (!profileMenuOpen && !notifMenuOpen) return;
@@ -1032,34 +1055,31 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                 >
                   <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-[#162033]/90">
                     <span className="text-sm font-extrabold text-white">
-                      Notifications ({notificationsList.length})
+                      Notifications ({unreadNotifications.length})
                     </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setNotificationsList((prev) =>
-                          prev.map((item) => ({ ...item, unread: false }))
-                        )
-                      }
-                      className="text-xs font-bold text-[#F5A623] hover:text-[#fbbf24] transition-colors cursor-pointer"
-                    >
-                      ✓ Mark all read
-                    </button>
+                    {unreadNotifications.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={markAllNotifsRead}
+                        className="text-xs font-bold text-[#F5A623] hover:text-[#fbbf24] transition-colors cursor-pointer"
+                      >
+                        ✓ Mark all read
+                      </button>
+                    )}
                   </div>
 
                   <div className="max-h-[380px] overflow-y-auto divide-y divide-white/10 [color-scheme:dark] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-slate-600/50 hover:[&::-webkit-scrollbar-thumb]:bg-slate-500/70">
-                    {notificationsList.map((item) => (
-                      <div
-                        key={item.id}
-                        onClick={() =>
-                          setNotificationsList((prev) =>
-                            prev.map((n) =>
-                              n.id === item.id ? { ...n, unread: false } : n
-                            )
-                          )
-                        }
-                        className="p-4 hover:bg-white/[0.04] transition-colors cursor-pointer flex items-start gap-3"
-                      >
+                    {unreadNotifications.length === 0 ? (
+                      <div className="px-4 py-8 text-center text-xs text-slate-400">
+                        No unread notifications
+                      </div>
+                    ) : (
+                      unreadNotifications.map((item) => (
+                        <div
+                          key={item.id}
+                          onClick={() => markNotifRead(item.id)}
+                          className="p-4 hover:bg-white/[0.04] transition-colors cursor-pointer flex items-start gap-3"
+                        >
                         <span
                           className={`mt-1.5 w-2.5 h-2.5 rounded-full shrink-0 ${
                             item.unread ? "bg-[#F5A623]" : "bg-slate-600/40"
@@ -1073,8 +1093,9 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                             {item.body}
                           </p>
                         </div>
-                      </div>
-                    ))}
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
               </div>
