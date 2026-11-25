@@ -2546,44 +2546,376 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
 
           {activeTab === "builder" && (
             <div className="space-y-6">
-              <div className="rounded-2xl bg-gradient-to-r from-[#2D210E] via-[#1C1712] to-[#111624] border border-[#F5A623]/40 p-6 md:p-8 flex flex-col lg:flex-row lg:items-center gap-6">
-                <div className="w-20 h-20 rounded-full bg-gradient-to-br from-[#F5A623] to-[#9A5B04] flex items-center justify-center text-4xl shadow-[0_0_30px_rgba(245,166,35,0.45)] shrink-0">🏆</div>
-                <div className="flex-1 space-y-4">
-                  <span className="inline-block px-3 py-1 rounded-full bg-[#F5A623]/15 border border-[#F5A623]/35 text-[#F5A623] text-[10px] font-bold uppercase">🏆 BUILDER INCENTIVE</span>
-                  <div>
-                    <h2 className="text-2xl md:text-3xl font-black text-white">Unranked</h2>
-                    <p className="text-xs md:text-sm text-slate-300 mt-1">Grow a team of active traders to unlock 8 ranks, weekly salaries and extra daily signals.</p>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="rounded-xl bg-black/35 border border-white/10 p-3.5"><p className="text-[10px] uppercase text-slate-400">BUILDERS</p><p className="text-xl font-extrabold text-[#F5A623]">{referrals.length} <span className="text-xs font-normal text-slate-400">/ {referrals.length} refs</span></p></div>
-                    <div className="rounded-xl bg-black/35 border border-white/10 p-3.5"><p className="text-[10px] uppercase text-slate-400">SIGNALS / DAY</p><p className="text-xl font-extrabold text-[#F5A623]">2 <span className="text-xs font-normal text-slate-400">of 5</span></p></div>
-                    <div className="rounded-xl bg-black/35 border border-white/10 p-3.5"><p className="text-[10px] uppercase text-slate-400">WEEKLY SALARY</p><p className="text-xl font-extrabold text-emerald-400">${user.builder_salary.toFixed(0)} <span className="text-xs font-normal text-slate-400">/week</span></p></div>
-                  </div>
-                </div>
-              </div>
+              {(() => {
+                const safeReferrals = Array.isArray(referrals) ? referrals : [];
+                const isQualifiedBuilder = (r: any) => {
+                  const directFunded = Number(r?.funded_amount ?? r?.pool_funded ?? r?.deposit_amount ?? r?.total_funded ?? 0);
+                  const statusStr = String(r?.builder_status ?? r?.rank_name ?? r?.rank ?? "").toLowerCase();
+                  return directFunded >= 500 || Boolean(r?.is_builder) || Boolean(r?.qualified_builder) || statusStr.includes("builder") || statusStr.includes("director") || statusStr.includes("ambassador") || statusStr.includes("legend") || statusStr.includes("icon");
+                };
 
-              <div className="space-y-3">
-                <h3 className="text-sm font-bold text-white">The rank ladder <span className="text-xs font-normal text-slate-400 ml-2">8 ranks · weekly salary</span></h3>
-                {BUILDER_RANKS.map((r) => (
-                  <div key={r.rank} className="ufx-card rounded-2xl p-4 md:px-6 flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-4">
-                      <div className="w-10 h-10 rounded-full bg-slate-800/90 border border-white/10 flex items-center justify-center text-slate-400 text-xs font-bold">🔒</div>
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h4 className="text-sm font-bold text-white">{r.rank}. {r.name}</h4>
-                          {r.bonus && <span className="px-2 py-0.5 rounded-full bg-[#F5A623]/15 border border-[#F5A623]/35 text-[#F5A623] text-[10px] font-bold">⚡ {r.bonus}</span>}
+                const qualifiedDirectBuilders = safeReferrals.filter(isQualifiedBuilder).length;
+                const rankDefinitions = [
+                  { rank: 1, name: "Builder", bonus: "+1 signal/day", extraSignals: 1, req: "5 direct referrals who each funded at least $500 in one go", target: 5, salary: 50 },
+                  { rank: 2, name: "Pro Builder", bonus: "+1 signal/day", extraSignals: 1, req: "3 direct referrals who are Builders", target: 3, salary: 100 },
+                  { rank: 3, name: "Elite Builder", bonus: "+1 signal/day", extraSignals: 1, req: "5 direct referrals who are Builders", target: 5, salary: 150 },
+                  { rank: 4, name: "Master Builder", bonus: "", extraSignals: 0, req: "7 direct referrals who are Builders", target: 7, salary: 200 },
+                  { rank: 5, name: "Director", bonus: "", extraSignals: 0, req: "5 direct referrals who are Pro Builders", target: 5, salary: 300 },
+                  { rank: 6, name: "Ambassador", bonus: "", extraSignals: 0, req: "5 direct referrals who are Elite Builders", target: 5, salary: 500 },
+                  { rank: 7, name: "Legend", bonus: "", extraSignals: 0, req: "5 direct referrals who are Master Builders", target: 5, salary: 750 },
+                  { rank: 8, name: "Icon", bonus: "", extraSignals: 0, req: "5 direct referrals who are Directors", target: 5, salary: 1000 },
+                ];
+
+                const dbRankNum = Number((user as any)?.builder_rank ?? 0);
+                let currentRankObj = dbRankNum > 0 ? rankDefinitions.find((x) => x.rank === dbRankNum) || null : null;
+                if (!currentRankObj) {
+                  for (const item of rankDefinitions) {
+                    const metric = item.rank === 1 ? qualifiedDirectBuilders : 0;
+                    if (metric >= item.target) currentRankObj = item;
+                    else break;
+                  }
+                }
+
+                const nextRankObj = currentRankObj
+                  ? rankDefinitions.find((x) => x.rank === currentRankObj!.rank + 1) || null
+                  : rankDefinitions[0];
+
+                const currentMetric = nextRankObj ? (nextRankObj.rank === 1 ? qualifiedDirectBuilders : 0) : qualifiedDirectBuilders;
+                const nextTarget = nextRankObj ? nextRankObj.target : 1;
+                const nextPct = Math.max(0, Math.min(100, Math.round((currentMetric / Math.max(1, nextTarget)) * 100)));
+
+                const unlockedSignalsCount = Math.min(
+                  5,
+                  2 +
+                    (currentRankObj
+                      ? rankDefinitions
+                          .filter((x) => x.rank <= currentRankObj!.rank)
+                          .reduce((acc, x) => acc + x.extraSignals, 0)
+                      : 0)
+                );
+
+                const computedWeeklySalary =
+                  Number((user as any)?.builder_salary ?? 0) > 0
+                    ? Number((user as any)?.builder_salary ?? 0)
+                    : currentRankObj
+                    ? currentRankObj.salary
+                    : 0;
+
+                const isSundayNow = new Date().toLocaleDateString("en-US", { timeZone: "Asia/Karachi", weekday: "short" }) === "Sun";
+                const alreadyClaimed = Boolean((user as any)?.last_builder_claim_week);
+
+                const signalSlots = [
+                  { time: "04:00 PM", slotIndex: 0 },
+                  { time: "06:00 PM", slotIndex: 1 },
+                  { time: "08:00 PM", slotIndex: 2 },
+                  { time: "10:00 PM", slotIndex: 3 },
+                  { time: "12:00 AM", slotIndex: 4 },
+                ];
+
+                const triggerSundayClaim = async () => {
+                  const uid = Number((user as any)?.id || (user as any)?.user_id || 0);
+                  if (!uid) return;
+                  const res = await fetch("/api/builder", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ userId: uid, action: "claim_sunday_salary" }),
+                  });
+                  const json = await res.json();
+                  copyText(json?.message || json?.error || "Builder status updated", "Builder Claim");
+                };
+
+                const handleShareLink = async () => {
+                  if (!referralUrl) return;
+                  try {
+                    if (typeof navigator !== "undefined" && typeof (navigator as any).share === "function") {
+                      await (navigator as any).share({
+                        title: "UltimaxFX Builder Incentive",
+                        text: "Join UltimaxFX using my referral link:",
+                        url: referralUrl,
+                      });
+                      return;
+                    }
+                  } catch {}
+                  copyText(referralUrl, "Referral link");
+                };
+
+                return (
+                  <>
+                    <div className="rounded-2xl bg-gradient-to-r from-[#2B200E] via-[#1B1712] to-[#111624] border border-[#F5A623]/35 p-6 md:p-8 flex flex-col lg:flex-row lg:items-center gap-6">
+                      <div className="w-20 h-20 rounded-full bg-gradient-to-br from-[#F5A623] to-[#9A5B04] flex items-center justify-center text-4xl shadow-[0_0_30px_rgba(245,166,35,0.4)] shrink-0">
+                        🏆
+                      </div>
+
+                      <div className="flex-1 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F5A623]/15 border border-[#F5A623]/35 text-[#F5A623] text-[10px] font-bold uppercase tracking-wider">
+                            🏆 BUILDER INCENTIVE
+                          </span>
+
+                          {isSundayNow && computedWeeklySalary > 0 && !alreadyClaimed ? (
+                            <button
+                              type="button"
+                              onClick={triggerSundayClaim}
+                              className="ufx-gold-btn px-4 py-2 rounded-xl text-xs font-extrabold cursor-pointer"
+                            >
+                              🎁 Claim Sunday Salary (${computedWeeklySalary})
+                            </button>
+                          ) : (
+                            <span className="px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-[11px] text-slate-300">
+                              {alreadyClaimed ? "✓ Sunday salary claimed" : "🗓️ Weekly salary claim opens every Sunday (GMT+5)"}
+                            </span>
+                          )}
                         </div>
-                        <p className="text-xs text-slate-400 mt-0.5">{r.req}</p>
-                        <p className="text-[11px] text-slate-500 mt-1">0 / {r.target}</p>
+
+                        <div>
+                          <h2 className="text-2xl md:text-3xl font-black text-white">
+                            {currentRankObj ? `${currentRankObj.rank}. ${currentRankObj.name}` : "Unranked"}
+                          </h2>
+                          <p className="text-xs md:text-sm text-slate-300 mt-1">
+                            Grow a team of active traders to unlock 8 ranks, weekly salaries and extra daily signals.
+                          </p>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div className="rounded-xl bg-black/35 border border-white/10 p-3.5">
+                            <p className="text-[10px] uppercase tracking-wider text-slate-400">👤 BUILDERS</p>
+                            <p className="text-xl font-extrabold text-[#F5A623] mt-1">
+                              {qualifiedDirectBuilders}{" "}
+                              <span className="text-xs font-normal text-slate-400">/ {safeReferrals.length} refs</span>
+                            </p>
+                          </div>
+
+                          <div className="rounded-xl bg-black/35 border border-white/10 p-3.5">
+                            <p className="text-[10px] uppercase tracking-wider text-slate-400">📡 SIGNALS / DAY</p>
+                            <p className="text-xl font-extrabold text-[#F5A623] mt-1">
+                              {unlockedSignalsCount}{" "}
+                              <span className="text-xs font-normal text-slate-400">of 5</span>
+                            </p>
+                          </div>
+
+                          <div className="rounded-xl bg-black/35 border border-white/10 p-3.5">
+                            <p className="text-[10px] uppercase tracking-wider text-slate-400">💵 WEEKLY SALARY</p>
+                            <p className="text-xl font-extrabold text-emerald-400 mt-1">
+                              ${computedWeeklySalary.toLocaleString()}{" "}
+                              <span className="text-xs font-normal text-slate-400">/week</span>
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5 pt-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-slate-300">
+                              {nextRankObj ? (
+                                <>
+                                  Next:{" "}
+                                  <span className="font-bold text-[#F5A623]">
+                                    {nextRankObj.name} ${nextRankObj.salary}/wk
+                                  </span>
+                                </>
+                              ) : (
+                                <span className="font-bold text-[#F5A623]">Top Rank Unlocked</span>
+                              )}
+                            </span>
+                            <span className="font-mono text-slate-300">
+                              {currentMetric}/{nextTarget}
+                            </span>
+                          </div>
+                          <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[#F5A623] transition-all duration-300"
+                              style={{ width: `${nextPct}%` }}
+                            />
+                          </div>
+                          <p className="text-[11px] text-slate-400">
+                            {nextRankObj ? nextRankObj.req : "All 8 ranks achieved"}
+                          </p>
+                        </div>
                       </div>
                     </div>
-                    <div className="text-right shrink-0">
-                      <p className="text-base md:text-lg font-extrabold text-white">${r.salary.toLocaleString()}</p>
-                      <p className="text-[10px] uppercase tracking-wider text-slate-400">/WEEK</p>
+
+                    <div className="space-y-3">
+                      <div className="flex items-baseline gap-2">
+                        <h3 className="text-sm font-bold text-white">The rank ladder</h3>
+                        <span className="text-xs text-slate-400">8 ranks · weekly salary</span>
+                      </div>
+
+                      {rankDefinitions.map((r) => {
+                        const rowMetric = r.rank === 1 ? qualifiedDirectBuilders : 0;
+                        const isUnlocked = currentRankObj ? r.rank <= currentRankObj.rank : false;
+                        const rowPct = Math.max(0, Math.min(100, Math.round((rowMetric / Math.max(1, r.target)) * 100)));
+
+                        return (
+                          <div
+                            key={r.rank}
+                            className={`rounded-2xl border p-4 md:px-6 space-y-2.5 transition-colors ${
+                              isUnlocked
+                                ? "bg-[#22190C]/80 border-[#F5A623]/40"
+                                : "bg-[#111521]/85 border-white/[0.07]"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-4">
+                              <div className="flex items-center gap-4">
+                                <div
+                                  className={`w-10 h-10 rounded-full border flex items-center justify-center text-xs font-bold shrink-0 ${
+                                    isUnlocked
+                                      ? "bg-[#F5A623]/20 border-[#F5A623]/50 text-[#F5A623]"
+                                      : "bg-slate-800/80 border-white/10 text-slate-400"
+                                  }`}
+                                >
+                                  {isUnlocked ? "✓" : "🔒"}
+                                </div>
+
+                                <div>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <h4 className="text-sm font-bold text-white">
+                                      {r.rank}. {r.name}
+                                    </h4>
+                                    {r.bonus && (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F5A623]/15 border border-[#F5A623]/35 text-[#F5A623] text-[10px] font-bold">
+                                        ⚡ {r.bonus}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-xs text-slate-400 mt-0.5">{r.req}</p>
+                                  <p className="text-[11px] text-slate-500 mt-1">
+                                    {rowMetric}/{r.target}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="text-right shrink-0">
+                                <p className="text-base md:text-lg font-extrabold text-white">
+                                  ${r.salary.toLocaleString()}
+                                </p>
+                                <p className="text-[10px] uppercase tracking-wider text-slate-400">/WEEK</p>
+                              </div>
+                            </div>
+
+                            <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-[#F5A623] transition-all duration-300"
+                                style={{ width: `${rowPct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
-                  </div>
-                ))}
-              </div>
+
+                    <div className="rounded-2xl bg-gradient-to-r from-[#261B0B] via-[#171411] to-[#111520] border border-[#F5A623]/30 p-5 md:p-6 space-y-4">
+                      <div className="flex items-center justify-between gap-4">
+                        <div>
+                          <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                            <span className="text-[#F5A623]">📡</span> Daily signal allowance
+                          </h3>
+                          <p className="text-xs text-slate-400 mt-0.5">
+                            {unlockedSignalsCount < 5 ? (
+                              <>
+                                Climb to the{" "}
+                                <span className="font-semibold text-white">Builder</span> rank to unlock signal #
+                                {unlockedSignalsCount + 1}.
+                              </>
+                            ) : (
+                              <>All 5 daily signal time slots are unlocked for your rank.</>
+                            )}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {[0, 1, 2, 3, 4].map((idxBadge) => {
+                            const slotOpen = idxBadge < unlockedSignalsCount;
+                            return (
+                              <span
+                                key={idxBadge}
+                                className={`w-6 h-6 rounded-full text-[10px] font-black flex items-center justify-center ${
+                                  slotOpen
+                                    ? "bg-[#F5A623] text-[#141008]"
+                                    : "bg-white/10 text-slate-400"
+                                }`}
+                              >
+                                {slotOpen ? "📡" : "🔒"}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <p className="text-[11px] text-[#F5A623]">
+                        🕒 Today&apos;s signal times{" "}
+                        <span className="text-slate-400">(your time · Karachi · GMT+5)</span>
+                      </p>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                        {signalSlots.map((slot) => {
+                          const isSlotUnlocked = slot.slotIndex < unlockedSignalsCount;
+                          return (
+                            <div
+                              key={slot.time}
+                              className={`rounded-xl border p-3 text-center transition-colors ${
+                                isSlotUnlocked
+                                  ? "bg-[#2C1F0C]/75 border-[#F5A623]/45"
+                                  : "bg-black/25 border-white/[0.08]"
+                              }`}
+                            >
+                              <p
+                                className={`text-xs font-extrabold ${
+                                  isSlotUnlocked ? "text-[#F5A623]" : "text-slate-300"
+                                }`}
+                              >
+                                {slot.time}
+                              </p>
+                              <p
+                                className={`text-[10px] mt-1 ${
+                                  isSlotUnlocked ? "text-[#F5A623]/85" : "text-slate-500"
+                                }`}
+                              >
+                                {isSlotUnlocked ? "✓ you trade this" : "🔒 higher rank"}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl bg-gradient-to-r from-[#261B0B] via-[#171411] to-[#111520] border border-[#F5A623]/30 p-5 md:p-6 space-y-3">
+                      <div>
+                        <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                          <span className="text-[#F5A623]">👥</span> Grow your team
+                        </h3>
+                        <p className="text-xs text-slate-400 mt-0.5">
+                          Share your link. When someone funds a{" "}
+                          <span className="font-bold text-white">$500+</span> signals pool in one go, they count as a
+                          qualified builder toward your next rank.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                        <input
+                          type="text"
+                          readOnly
+                          value={referralUrl || ""}
+                          onFocus={(e) => e.currentTarget.select()}
+                          className="flex-1 rounded-xl bg-black/40 border border-white/10 px-3.5 py-2.5 text-xs font-mono text-slate-200 outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => copyText(referralUrl, "Referral link")}
+                          className="px-4 py-2.5 rounded-xl bg-[#1A202E] hover:bg-[#232B3E] border border-white/10 text-xs font-bold text-white cursor-pointer transition-colors"
+                        >
+                          📋 Copy
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleShareLink}
+                          className="ufx-gold-btn px-4 py-2.5 rounded-xl text-xs font-bold cursor-pointer transition-colors"
+                        >
+                          📤 Share
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           )}
 

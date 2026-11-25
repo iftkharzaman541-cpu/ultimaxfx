@@ -22,6 +22,7 @@ const SIDEBAR_LINKS: Array<{
   { id: "referrals", label: "Referrals", href: "/admin/referrals", icon: "🔗" },
   { id: "withdrawals", label: "Withdrawals", href: "/admin/withdrawals", icon: "↑" },
   { id: "chart-controller", label: "Chart Controller", href: "/admin/chart-controller", icon: "📈" },
+  { id: "builder" as any, label: "Builder Incentive", href: "/admin/builder", icon: "🏆" },
 ];
 
 export default function AdminShell({
