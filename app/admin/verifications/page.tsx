@@ -4,6 +4,7 @@ import React from "react";
 import AdminShell from "../../../components/admin/AdminShell";
 import AdminVerificationsView from "../../../components/admin/AdminVerificationsView";
 
+
 export default function Page() {
   return (
     <AdminShell activeId="verifications">

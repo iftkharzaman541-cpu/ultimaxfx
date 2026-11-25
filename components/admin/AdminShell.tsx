@@ -41,8 +41,23 @@ export default function AdminShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [data, setData] = useState<AdminPayload>(EMPTY_ADMIN_PAYLOAD);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<AdminPayload>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const cached = sessionStorage.getItem("ufx_admin_data_cache");
+        if (cached) return JSON.parse(cached);
+      } catch {}
+    }
+    return EMPTY_ADMIN_PAYLOAD;
+  });
+  const [loading, setLoading] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        return !sessionStorage.getItem("ufx_admin_data_cache");
+      } catch {}
+    }
+    return true;
+  });
   const [mobileOpen, setMobileOpen] = useState(false);
   const [toast, setToast] = useState<{ type: "ok" | "err"; msg: string } | null>(null);
 
@@ -51,49 +66,77 @@ export default function AdminShell({
     setTimeout(() => setToast(null), 4000);
   }, []);
 
-  const refresh = useCallback(async (opts: { silent?: boolean } = {}) => {
-    const silent = Boolean(opts.silent);
-    try {
-      const res = await fetch("/api/admin/overview", { cache: "no-store" });
-      const json = await res.json();
-      if (!res.ok) {
-        if (!silent) notify("err", json.error || "Failed to load admin data.");
-        return;
-      }
-      setData({
-        stats: json.stats || EMPTY_ADMIN_PAYLOAD.stats,
-        users: json.users || [],
-        transactions: json.transactions || [],
-        userLogs: json.userLogs || [],
-      } as any);
-    } catch {
-      if (!silent) notify("err", "Network error loading admin data.");
-    } finally {
-      if (!silent) setLoading(false);
+  const [authChecked, setAuthChecked] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        return sessionStorage.getItem("ufx_admin_authed") === "1";
+      } catch {}
     }
-  }, [notify]);
-
-  const [authChecked, setAuthChecked] = useState(false);
-  const [isAdminAuthed, setIsAdminAuthed] = useState(false);
+    return false;
+  });
+  const [isAdminAuthed, setIsAdminAuthed] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        return sessionStorage.getItem("ufx_admin_authed") === "1";
+      } catch {}
+    }
+    return false;
+  });
   const [adminEmail, setAdminEmail] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState("");
 
-  const checkAdminAuth = useCallback(async () => {
+  const refresh = useCallback(async (opts: { silent?: boolean } = {}) => {
+    const silent = Boolean(opts.silent);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
     try {
-      const res = await fetch("/api/auth/admin-session", { cache: "no-store" });
-      if (res.ok) {
-        setIsAdminAuthed(true);
-      } else {
+      const res = await fetch("/api/admin/overview", {
+        cache: "no-store",
+        credentials: "include",
+        signal: controller.signal,
+      });
+      if (res.status === 401 || res.status === 403) {
+        try {
+          sessionStorage.removeItem("ufx_admin_authed");
+          sessionStorage.removeItem("ufx_admin_data_cache");
+        } catch {}
         setIsAdminAuthed(false);
+        setAuthChecked(true);
+        setLoading(false);
+        return;
       }
+      const json = await res.json();
+      if (!res.ok) {
+        if (!silent) notify("err", json.error || "Failed to load admin data.");
+        return;
+      }
+      const payload: AdminPayload = {
+        stats: json.stats || EMPTY_ADMIN_PAYLOAD.stats,
+        users: json.users || [],
+        transactions: json.transactions || [],
+        userLogs: json.userLogs || [],
+      } as any;
+      setData(payload);
+      setIsAdminAuthed(true);
+      setAuthChecked(true);
+      try {
+        sessionStorage.setItem("ufx_admin_authed", "1");
+        sessionStorage.setItem("ufx_admin_data_cache", JSON.stringify(payload));
+      } catch {}
     } catch {
-      setIsAdminAuthed(false);
+      if (!silent) notify("err", "Network timeout/error loading admin data.");
     } finally {
+      clearTimeout(timer);
+      setLoading(false);
       setAuthChecked(true);
     }
-  }, []);
+  }, [notify]);
+
+  const checkAdminAuth = useCallback(async () => {
+    await refresh({ silent: Boolean(typeof window !== "undefined" && sessionStorage.getItem("ufx_admin_data_cache")) });
+  }, [refresh]);
 
   useEffect(() => {
     checkAdminAuth();
@@ -107,6 +150,7 @@ export default function AdminShell({
       const res = await fetch("/api/auth/admin-login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({ email: adminEmail, password: adminPassword }),
       });
       const json = await res.json().catch(() => ({}));
@@ -114,7 +158,11 @@ export default function AdminShell({
         setLoginError(json?.error || "Invalid admin credentials.");
         return;
       }
+      try {
+        sessionStorage.setItem("ufx_admin_authed", "1");
+      } catch {}
       setIsAdminAuthed(true);
+      setAuthChecked(true);
       setAdminPassword("");
       setLoading(true);
       await refresh();
@@ -136,6 +184,10 @@ export default function AdminShell({
         cache: "no-store",
         credentials: "include",
       });
+    } catch {}
+    try {
+      sessionStorage.removeItem("ufx_admin_authed");
+      sessionStorage.removeItem("ufx_admin_data_cache");
     } catch {}
     setIsAdminAuthed(false);
     setAuthChecked(true);
@@ -169,6 +221,84 @@ export default function AdminShell({
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [refresh]);
+
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen bg-[#07090F] text-slate-100 flex items-center justify-center p-4 font-sans">
+        <div className="w-full max-w-sm rounded-2xl bg-[#0D121E] border border-[#F5A623]/25 p-6 text-center space-y-2">
+          <p className="text-sm font-bold text-white">Verifying admin session...</p>
+          <p className="text-xs text-slate-400">Checking authentication status</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAdminAuthed) {
+    return (
+      <div className="min-h-screen bg-[#07090F] text-slate-100 flex items-center justify-center p-4 font-sans">
+        <form
+          onSubmit={(e) => {
+            void handleAdminLogin(e);
+          }}
+          className="w-full max-w-md rounded-2xl bg-[#0D121E] border border-[#F5A623]/30 p-6 md:p-8 space-y-4 shadow-2xl"
+        >
+          <div>
+            <p className="text-[11px] uppercase tracking-[0.2em] text-[#F5A623] font-bold">
+              ULTIMAXFX ADMIN
+            </p>
+            <h1 className="text-xl font-extrabold text-white mt-1">
+              Admin Panel Login
+            </h1>
+            <p className="text-xs text-slate-400 mt-1">
+              Sign in with your administrator credentials to access /admin.
+            </p>
+          </div>
+
+          {loginError && (
+            <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-3.5 py-2.5 text-xs text-rose-300 font-medium">
+              {loginError}
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-slate-300">
+              Admin Email
+            </label>
+            <input
+              type="email"
+              required
+              value={adminEmail}
+              onChange={(e) => setAdminEmail(e.target.value)}
+              placeholder="iftikharzaman540@gmail.com"
+              className="w-full rounded-xl bg-[#07090F] border border-white/15 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#F5A623]"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-slate-300">
+              Password
+            </label>
+            <input
+              type="password"
+              required
+              value={adminPassword}
+              onChange={(e) => setAdminPassword(e.target.value)}
+              placeholder="••••••••••••"
+              className="w-full rounded-xl bg-[#07090F] border border-white/15 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#F5A623]"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={loginBusy}
+            className="w-full rounded-xl bg-gradient-to-r from-[#F5A623] to-[#D9820B] text-[#07090F] font-extrabold text-sm py-2.5 hover:opacity-95 disabled:opacity-60 cursor-pointer"
+          >
+            {loginBusy ? "Signing in..." : "Sign In to Admin"}
+          </button>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#07090F] text-slate-100 flex font-sans">

@@ -12,7 +12,24 @@ export function getPool(): Pool {
   return globalForPg.__ufxAdminPool;
 }
 
+let adminSchemaReady = false;
+let adminSchemaPromise: Promise<void> | null = null;
+
 export async function ensureAdminSchema(pool: Pool) {
+  if (adminSchemaReady) return;
+  if (adminSchemaPromise) return adminSchemaPromise;
+  adminSchemaPromise = (async () => {
+    try {
+      await _runAdminSchema(pool);
+      adminSchemaReady = true;
+    } finally {
+      adminSchemaPromise = null;
+    }
+  })();
+  return adminSchemaPromise;
+}
+
+async function _runAdminSchema(pool: Pool) {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
       id SERIAL PRIMARY KEY,
