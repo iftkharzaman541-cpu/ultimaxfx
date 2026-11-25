@@ -127,6 +127,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
     };
   }, [levDropdownOpen]);
   const [orderAmount, setOrderAmount] = useState<string>("250");
+  const [forexLot, setForexLot] = useState<string>("0.01");
   const [limitPrice, setLimitPrice] = useState<string>("");
   const [tpPrice, setTpPrice] = useState<string>("");
   const [slPrice, setSlPrice] = useState<string>("");
@@ -222,7 +223,115 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
     } catch {}
   }, [signalTimeframe]);
 
-  // Auto-execute Pending Limit Orders & TP/SL on every live price tick
+  const totalPoolBalance = Number(user?.trading_pool || 0) + Number(user?.withdrawable_balance || 0);
+  const isPrimePlan = totalPoolBalance >= 1000;
+  const requiredSignalsCount = isPrimePlan ? 3 : 2;
+  const perSignalProfitPct = isPrimePlan ? 1 / 3 : 0.5;
+  const [signalWindowActive, setSignalWindowActive] = useState<boolean>(false);
+  const [completedSignalCount, setCompletedSignalCount] = useState<number>(0);
+
+  const computeForexPnlUsd = (side: "BUY" | "SELL", entryPrice: number, currentPrice: number, lotSize = 0.01) => {
+    const diff = side === "BUY" ? currentPrice - entryPrice : entryPrice - currentPrice;
+    const lots = Math.max(0.01, Number(lotSize || 0.01));
+    return Number((diff * (lots / 0.01)).toFixed(2));
+  };
+
+  // Sync active PKT signal window status from chart-controller schedule without affecting non-signal tabs
+  useEffect(() => {
+    if (activeTab !== "signals") return;
+    let cancelled = false;
+    const checkWindow = async () => {
+      try {
+        const res = await fetch("/api/admin/chart-controller", { cache: "no-store" });
+        if (!res.ok || cancelled) return;
+        const json = await res.json();
+        const ctrl = json?.control;
+        if (!ctrl) return;
+        let times: string[] = ["12:00", "15:00", "19:15"];
+        try {
+          const parsed = JSON.parse(ctrl.signal_times_json || "null");
+          if (Array.isArray(parsed) && parsed.length > 0) times = parsed.map((x: any) => String(x || "").trim()).filter(Boolean);
+        } catch {}
+        const pktNow = new Intl.DateTimeFormat("en-GB", {
+          timeZone: "Asia/Karachi",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }).format(new Date());
+        const [nh, nm] = pktNow.split(":").map(Number);
+        const nowMin = (nh || 0) * 60 + (nm || 0);
+        const inWindow =
+          Boolean(ctrl.active) ||
+          times.some((t) => {
+            const [sh, sm] = t.split(":").map(Number);
+            if (!Number.isFinite(sh) || !Number.isFinite(sm)) return false;
+            const slotMin = sh * 60 + sm;
+            return Math.abs(nowMin - slotMin) <= 30;
+          });
+        if (!cancelled) setSignalWindowActive(inWindow);
+      } catch {}
+    };
+    checkWindow();
+    const id = setInterval(checkWindow, 15000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [activeTab]);
+
+  // Auto-close signal-window trades when profit hits 0.5% (Standard <$1000, 2 signals = 1%) or ~0.3333% (Prime $1000+, 3 signals = 1%)
+  useEffect(() => {
+    if (activeTab !== "signals" || !signalWindowActive || openPositions.length === 0) return;
+    const curPrice = Number(goldData.price || 0);
+    if (curPrice <= 0) return;
+    const baseCapital = Math.max(50, totalPoolBalance);
+    const targetProfitUsd = (baseCapital * perSignalProfitPct) / 100;
+
+    const toClose: typeof openPositions = [];
+    const stillOpen: typeof openPositions = [];
+
+    for (const pos of openPositions) {
+      const lotForPos = Math.max(0.01, Number((pos as any).lotSize || 0.01));
+      const pnlUsd = computeForexPnlUsd(pos.side, Number(pos.entryPrice || curPrice), curPrice, lotForPos);
+      const isSignalTrade = Boolean((pos as any).isSignalTrade);
+      if (isSignalTrade && completedSignalCount < requiredSignalsCount && pnlUsd >= targetProfitUsd) {
+        toClose.push({ ...pos, id: pos.id });
+      } else {
+        stillOpen.push(pos);
+      }
+    }
+
+    if (toClose.length > 0) {
+      setOpenPositions(stillOpen);
+      setCompletedSignalCount((c) => Math.min(requiredSignalsCount, c + toClose.length));
+      setTradeHistory((prev) => [
+        ...toClose.map((pos) => {
+          const lotForPos = Math.max(0.01, Number((pos as any).lotSize || 0.01));
+          const pnlUsd = computeForexPnlUsd(pos.side, Number(pos.entryPrice || curPrice), curPrice, lotForPos);
+          const roePct = pos.margin > 0 ? Number(((pnlUsd / pos.margin) * 100).toFixed(2)) : perSignalProfitPct;
+          return {
+            id: `${pos.id}-sig-${Date.now()}`,
+            side: pos.side,
+            entryPrice: pos.entryPrice,
+            exitPrice: curPrice,
+            margin: pos.margin,
+            leverage: pos.leverage,
+            pnl: pnlUsd,
+            roe: roePct,
+            reason: `Signal Auto-Close (${isPrimePlan ? "Prime 3x=1%" : "Standard 2x=1%"})`,
+            closedAt: new Date().toLocaleTimeString(),
+          };
+        }),
+        ...prev,
+      ]);
+      setTradeNotice({
+        type: "ok",
+        text: `Signal target (${perSignalProfitPct.toFixed(2)}%) hit — trade auto-closed & profit credited.`,
+      });
+    }
+  }, [activeTab, signalWindowActive, goldData.price, openPositions, completedSignalCount, requiredSignalsCount, perSignalProfitPct, totalPoolBalance, isPrimePlan]);
+
+    // Auto-execute Pending Limit Orders & TP/SL on every live price tick
   useEffect(() => {
     if (activeTab !== "signals") return;
     const curPrice = goldData.price;
@@ -815,6 +924,42 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
 
   
   const [liveSignalActive, setLiveSignalActive] = useState<boolean>(false);
+  const [liveSignalBroadcast, setLiveSignalBroadcast] = useState<{
+    active: boolean;
+    side: "BUY" | "SELL";
+    price: number;
+    tp: number;
+    sl: number;
+    scheduleTime: string;
+    waitingMode?: boolean;
+  }>({ active: false, side: "BUY", price: 0, tp: 0, sl: 0, scheduleTime: "", waitingMode: false });
+  useEffect(() => {
+    let alive = true;
+    const pullBroadcast = async () => {
+      try {
+        const r = await fetch("/api/market/gold", { cache: "no-store" });
+        if (!r.ok || !alive) return;
+        const j = await r.json();
+        if (j?.liveSignal && alive) {
+          setLiveSignalBroadcast({
+            active: Boolean(j.liveSignal.active),
+            side: j.liveSignal.side === "SELL" ? "SELL" : "BUY",
+            price: Number(j.liveSignal.price || 0),
+            tp: Number(j.liveSignal.tp || 0),
+            sl: Number(j.liveSignal.sl || 0),
+            scheduleTime: String(j.liveSignal.scheduleTime || ""),
+            waitingMode: Boolean(j.liveSignal.waitingMode),
+          });
+        }
+      } catch {}
+    };
+    pullBroadcast();
+    const timer = setInterval(pullBroadcast, 2000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, []);
   const [ufxCustomTimes, setUfxCustomTimes] = useState<string[]>([]);
   const [ufxSide, setUfxSide] = useState<"BUY" | "SELL">("BUY");
   const [ufxTarget, setUfxTarget] = useState<number>(0);
@@ -1346,7 +1491,13 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                           <p className="text-xs text-slate-400">Your current balance is $0.00 — deposit funds to view scheduled signals.</p>
                         </div>
                       </div>
-                    ) : visibleSignals.length > 0 ? (
+                    ) : liveSignalBroadcast.waitingMode && !liveSignalBroadcast.active ? (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="px-4 py-2 rounded-xl bg-[#121827] border border-[#F5A623]/35 text-xs font-extrabold text-[#F5A623]">
+                Waiting
+              </div>
+            </div>
+          ) : visibleSignals.length > 0 ? (
                       <div className="flex flex-wrap items-center gap-2.5">
                         {visibleSignals.map((item, idx) => (
                           <div
@@ -2365,62 +2516,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
 
                       return (
                         <>
-<div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setMarginMode(marginMode === "Cross" ? "Isolated" : "Cross")}
-                          className="py-1.5 px-2.5 rounded-lg bg-[#121827] hover:bg-[#171F33] border border-white/10 text-xs font-bold text-white flex items-center justify-between cursor-pointer"
-                        >
-                          <span>{marginMode}</span>
-                          <span className="text-[10px] text-slate-400">⇄</span>
-                        </button>
-                        <div className="relative" ref={levDropdownRef}>
-                          <button
-                            type="button"
-                            onClick={() => setLevDropdownOpen((prev) => !prev)}
-                            aria-expanded={levDropdownOpen}
-                            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#121827] hover:bg-[#171F33] border border-white/10 hover:border-[#F5A623]/40 text-xs font-mono font-bold text-[#F5A623] transition-colors cursor-pointer"
-                          >
-                            <span>Lev</span>
-                            <span className="flex items-center gap-1.5">
-                              <span>{leverage}x</span>
-                              <span className={`text-[10px] text-slate-300 transition-transform duration-150 ${levDropdownOpen ? "rotate-180" : ""}`}>
-                                ▾
-                              </span>
-                            </span>
-                          </button>
-
-                          {levDropdownOpen && (
-                            <div className="absolute right-0 left-0 mt-1.5 rounded-xl bg-[#0D1320] border border-white/15 py-1 z-50">
-                              {[5, 10, 20, 30, 50, 100].map((lv) => {
-                                const active = leverage === lv;
-                                return (
-                                  <button
-                                    key={lv}
-                                    type="button"
-                                    onClick={() => {
-                                      setLeverage(lv);
-                                      setLevDropdownOpen(false);
-                                    }}
-                                    className={`w-full px-3 py-1.5 text-right text-xs font-mono font-bold transition-colors cursor-pointer flex items-center justify-between ${
-                                      active
-                                        ? "bg-[#F5A623]/15 text-[#F5A623]"
-                                        : "text-slate-200 hover:bg-white/[0.06] hover:text-white"
-                                    }`}
-                                  >
-                                    <span className="text-[10px] text-slate-400 font-sans font-medium">
-                                      {active ? "Selected" : ""}
-                                    </span>
-                                    <span>{lv}x</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 p-1 rounded-xl bg-[#070A12] border border-white/[0.06] text-xs font-bold">
+<div className="grid grid-cols-2 p-1 rounded-xl bg-[#070A12] border border-white/[0.06] text-xs font-bold">
                         {(["Market", "Limit"] as const).map((t) => (
                           <button
                             key={t}
@@ -2464,26 +2560,41 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
 
                       <div className="space-y-1.5">
                         <div className="flex justify-between text-[10px] uppercase tracking-wider text-slate-400">
-                          <span>Margin (USDT)</span>
-                          <span className="font-mono text-slate-300">Size: {estOz.toFixed(3)} oz</span>
+                          <span>Lot Size (XAU/USD Forex)</span>
+                          <span className="font-mono text-[#F5A623]">
+                            0.01 Lot = $1/$1 • Est. ${(Math.max(0.01, Number(forexLot || 0.01)) / 0.01).toFixed(2)}/$1 move
+                          </span>
                         </div>
                         <input
                           type="number"
-                          min="1"
-                          value={orderAmount}
-                          onChange={(e) => setOrderAmount(e.target.value)}
-                          placeholder="250"
+                          step="0.01"
+                          min="0.01"
+                          value={forexLot}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setForexLot(val);
+                            const lotNum = Math.max(0.01, Number(val || 0.01));
+                            setOrderAmount((lotNum * 1000).toFixed(2));
+                          }}
+                          placeholder="0.01"
                           className="w-full px-3 py-2 rounded-xl bg-[#070A12] border border-white/15 focus:border-[#F5A623] outline-none text-xs font-mono font-bold text-white"
                         />
                         <div className="grid grid-cols-4 gap-1.5">
-                          {[25, 50, 75, 100].map((pct) => (
+                          {["0.01", "0.02", "0.05", "0.10"].map((lotPreset) => (
                             <button
-                              key={pct}
+                              key={lotPreset}
                               type="button"
-                              onClick={() => setOrderAmount(Math.max(10, Number(((availablePool * pct) / 100).toFixed(2))).toString())}
-                              className="py-1 rounded-md bg-[#121827] hover:bg-[#F5A623]/20 border border-white/[0.07] text-[10px] font-mono font-bold text-slate-300 hover:text-[#F5A623] cursor-pointer"
+                              onClick={() => {
+                                setForexLot(lotPreset);
+                                setOrderAmount((Number(lotPreset) * 1000).toFixed(2));
+                              }}
+                              className={`py-1 rounded-md border text-[10px] font-mono font-bold cursor-pointer ${
+                                forexLot === lotPreset
+                                  ? "bg-[#F5A623]/20 border-[#F5A623]/50 text-[#F5A623]"
+                                  : "bg-[#121827] hover:bg-[#F5A623]/20 border-white/[0.07] text-slate-300 hover:text-[#F5A623]"
+                              }`}
                             >
-                              {pct}%
+                              {lotPreset} Lot
                             </button>
                           ))}
                         </div>

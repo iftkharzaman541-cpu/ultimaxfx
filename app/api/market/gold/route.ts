@@ -13,6 +13,7 @@ type ChartControlRow = {
   release_from_price?: number;
   release_duration_sec?: number;
   released_at?: string | null;
+  direction?: string;
 };
 
 type CandlePoint = {
@@ -46,14 +47,6 @@ let cachedTicker = {
 
 let cachedKlines: Record<string, { items: CandlePoint[]; ts: number }> = {};
 
-function formatLabel(ms: number, tf: string) {
-  const d = new Date(ms);
-  if (tf === "1D" || tf === "1W") {
-    return d.toLocaleDateString("en-US", { month: "short", day: "2-digit" });
-  }
-  return d.toTimeString().slice(0, 5);
-}
-
 async function ensureControlSchema(pool: any) {
   await ensureAdminSchema(pool);
   await pool.query(`
@@ -68,16 +61,25 @@ async function ensureControlSchema(pool: any) {
       updated_at TIMESTAMP DEFAULT NOW(),
       releasing BOOLEAN DEFAULT FALSE,
       release_from_price NUMERIC DEFAULT 0,
-      release_duration_sec INTEGER DEFAULT 12,
-      released_at TIMESTAMP
+      release_duration_sec INTEGER DEFAULT 25,
+      released_at TIMESTAMP,
+      direction VARCHAR(10) DEFAULT 'BUY'
     )
   `);
   await pool.query(`
     ALTER TABLE ufx_gold_chart_control
       ADD COLUMN IF NOT EXISTS releasing BOOLEAN DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS release_from_price NUMERIC DEFAULT 0,
-      ADD COLUMN IF NOT EXISTS release_duration_sec INTEGER DEFAULT 12,
-      ADD COLUMN IF NOT EXISTS released_at TIMESTAMP
+      ADD COLUMN IF NOT EXISTS release_duration_sec INTEGER DEFAULT 25,
+      ADD COLUMN IF NOT EXISTS released_at TIMESTAMP,
+      ADD COLUMN IF NOT EXISTS direction VARCHAR(10) DEFAULT 'BUY',
+      ADD COLUMN IF NOT EXISTS live_signal_active BOOLEAN DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS live_signal_side VARCHAR(10) DEFAULT 'BUY',
+      ADD COLUMN IF NOT EXISTS live_signal_price NUMERIC DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS live_signal_tp NUMERIC DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS live_signal_sl NUMERIC DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS live_schedule_time VARCHAR(20) DEFAULT '',
+      ADD COLUMN IF NOT EXISTS waiting_mode BOOLEAN DEFAULT FALSE
   `);
 }
 
@@ -154,29 +156,30 @@ function easeCosine(t: number) {
 
 function computeSmoothController(livePrice: number, ctrl: ChartControlRow | null) {
   if (!ctrl) {
-    return { price: livePrice, phase: "live" as const, progressPct: 0, remainingSec: 0 };
+    return { price: livePrice, phase: "live" as const, progressPct: 0, remainingSec: 0, targetHit: false };
   }
 
-  // Smoothly glide from the last controlled price back to live market spot after Stop & Sync Live
+  // Normal Mode: smoothly glide from current/last price back to real market price without spikes
   if (!ctrl.active && ctrl.releasing && Number(ctrl.release_from_price || 0) > 0 && ctrl.released_at) {
     const fromP = Number(ctrl.release_from_price);
-    const relDur = Math.max(25, Number(ctrl.release_duration_sec || 45));
+    const relDur = Math.max(15, Number(ctrl.release_duration_sec || 25));
     const relElapsed = Math.max(0, (Date.now() - new Date(ctrl.released_at).getTime()) / 1000);
     if (relElapsed < relDur) {
       const t = relElapsed / relDur;
       const val = fromP + (livePrice - fromP) * easeCosine(t);
       return {
         price: Number(val.toFixed(2)),
-        phase: "syncing_live" as const,
+        phase: "normal_mode" as const,
         progressPct: Math.min(100, Math.round(t * 100)),
         remainingSec: Math.max(0, Math.ceil(relDur - relElapsed)),
+        targetHit: false,
       };
     }
-    return { price: livePrice, phase: "live" as const, progressPct: 100, remainingSec: 0 };
+    return { price: livePrice, phase: "live" as const, progressPct: 100, remainingSec: 0, targetHit: false };
   }
 
   if (!ctrl.active || Number(ctrl.target_price) <= 0) {
-    return { price: livePrice, phase: "live" as const, progressPct: 0, remainingSec: 0 };
+    return { price: livePrice, phase: "live" as const, progressPct: 0, remainingSec: 0, targetHit: false };
   }
 
   const startPrice = Number(ctrl.start_price || livePrice);
@@ -186,7 +189,7 @@ function computeSmoothController(livePrice: number, ctrl: ChartControlRow | null
   const elapsedSec = Math.max(0, (Date.now() - startedMs) / 1000);
   const returnMode = String(ctrl.return_mode || "return_smooth");
 
-  if (elapsedSec <= durationSec) {
+  if (elapsedSec < durationSec) {
     const t = elapsedSec / durationSec;
     const span = targetPrice - startPrice;
     const val = startPrice + span * easeCosine(t);
@@ -195,12 +198,13 @@ function computeSmoothController(livePrice: number, ctrl: ChartControlRow | null
       phase: "moving_to_target" as const,
       progressPct: Math.min(100, Math.round(t * 100)),
       remainingSec: Math.max(0, Math.ceil(durationSec - elapsedSec)),
+      targetHit: false,
     };
   }
 
   if (returnMode === "return_smooth") {
     const retElapsed = elapsedSec - durationSec;
-    if (retElapsed <= durationSec) {
+    if (retElapsed < durationSec) {
       const t = retElapsed / durationSec;
       const span = livePrice - targetPrice;
       const val = targetPrice + span * easeCosine(t);
@@ -209,12 +213,13 @@ function computeSmoothController(livePrice: number, ctrl: ChartControlRow | null
         phase: "returning" as const,
         progressPct: 100,
         remainingSec: Math.max(0, Math.ceil(durationSec - retElapsed)),
+        targetHit: true,
       };
     }
-    return { price: livePrice, phase: "live" as const, progressPct: 100, remainingSec: 0 };
+    return { price: livePrice, phase: "live" as const, progressPct: 100, remainingSec: 0, targetHit: true };
   }
 
-  return { price: Number(targetPrice.toFixed(2)), phase: "holding" as const, progressPct: 100, remainingSec: 0 };
+  return { price: Number(targetPrice.toFixed(2)), phase: "target_hit" as const, progressPct: 100, remainingSec: 0, targetHit: true };
 }
 
 export async function GET(req: NextRequest) {
@@ -225,7 +230,7 @@ export async function GET(req: NextRequest) {
 
     const { ticker, candles } = await fetchBinanceGold(tf);
     const ctrlRes = await pool.query(
-      "SELECT id, active, target_price::float AS target_price, start_price::float AS start_price, duration_sec, return_mode, started_at, releasing, release_from_price::float AS release_from_price, release_duration_sec, released_at FROM ufx_gold_chart_control ORDER BY id DESC LIMIT 1"
+      "SELECT id, active, target_price::float AS target_price, start_price::float AS start_price, duration_sec, return_mode, started_at, releasing, release_from_price::float AS release_from_price, release_duration_sec, released_at, direction, live_signal_active, live_signal_side, live_signal_price::float AS live_signal_price, live_signal_tp::float AS live_signal_tp, live_signal_sl::float AS live_signal_sl, live_schedule_time, waiting_mode, signal_times_json FROM ufx_gold_chart_control ORDER BY id DESC LIMIT 1"
     );
     const ctrl = (ctrlRes.rows[0] as ChartControlRow | undefined) || null;
     const calc = computeSmoothController(ticker.price, ctrl);
@@ -238,7 +243,7 @@ export async function GET(req: NextRequest) {
       }
     } else if (ctrl && !ctrl.active && ctrl.releasing && ctrl.released_at) {
       const relElapsed = (Date.now() - new Date(ctrl.released_at).getTime()) / 1000;
-      if (relElapsed > Math.max(25, Number(ctrl.release_duration_sec || 45)) + 2) {
+      if (relElapsed > Math.max(15, Number(ctrl.release_duration_sec || 25)) + 2) {
         await pool.query("UPDATE ufx_gold_chart_control SET releasing = FALSE, updated_at = NOW() WHERE id = $1", [ctrl.id]);
       }
     }
@@ -270,9 +275,29 @@ export async function GET(req: NextRequest) {
       high24h: Math.max(ticker.high24h, calc.price),
       low24h: Math.min(ticker.low24h, calc.price),
       turnover24h: ticker.volume24h,
+      signalTimes: (() => {
+        try {
+          const raw = (ctrl as any)?.signal_times_json;
+          const arr = typeof raw === "string" ? JSON.parse(raw) : raw;
+          return Array.isArray(arr) ? arr.filter(Boolean) : [];
+        } catch {
+          return [];
+        }
+      })(),
+      liveSignal: {
+        active: Boolean((ctrl as any)?.live_signal_active),
+        side: (ctrl as any)?.live_signal_side === "SELL" ? "SELL" : "BUY",
+        price: Number((ctrl as any)?.live_signal_price || 0),
+        tp: Number((ctrl as any)?.live_signal_tp || 0),
+        sl: Number((ctrl as any)?.live_signal_sl || 0),
+        scheduleTime: String((ctrl as any)?.live_schedule_time || ""),
+        waitingMode: Boolean((ctrl as any)?.waiting_mode),
+        updatedAt: (ctrl as any)?.updated_at || null,
+      },
       candles: syncedCandles,
       control: {
         active: Boolean((ctrl?.active || ctrl?.releasing) && calc.phase !== "live"),
+        direction: ctrl?.direction === "SELL" ? "SELL" : "BUY",
         targetPrice: Number(ctrl?.target_price || 0),
         startPrice: Number(ctrl?.start_price || ticker.price),
         durationSec: Number(ctrl?.duration_sec || 30),
@@ -280,6 +305,7 @@ export async function GET(req: NextRequest) {
         phase: calc.phase,
         progressPct: calc.progressPct,
         remainingSec: calc.remainingSec,
+        targetHit: calc.targetHit,
       },
     });
   } catch (err: any) {

@@ -9,6 +9,7 @@ const STORAGE_KEY = "ufx_custom_pkt_signal_times";
 
 export default function Page() {
   const [saving, setSaving] = useState(false);
+  const [settingWait, setSettingWait] = useState(false);
   const [msg, setMsg] = useState("");
   const [sigTime1, setSigTime1] = useState("");
   const [sigTime2, setSigTime2] = useState("");
@@ -49,6 +50,29 @@ export default function Page() {
       active = false;
     };
   }, []);
+
+  const handleSetWaiting = async () => {
+    setSettingWait(true);
+    setMsg("");
+    try {
+      const res = await fetch("/api/admin/chart-controller", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "broadcast_signal",
+          showSignal: false,
+          waitingMode: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) setMsg(data?.error || "Failed to set Waiting.");
+      else setMsg(data?.message || "Waiting status active for users.");
+    } catch {
+      setMsg("Network error while setting Waiting.");
+    } finally {
+      setSettingWait(false);
+    }
+  };
 
   const handleSaveSignalSchedule = async () => {
     setSaving(true);
@@ -138,14 +162,24 @@ export default function Page() {
               <span className="text-xs text-slate-400">
                 {msg || "Only your selected PKT times will be used for user schedules & notifications."}
               </span>
-              <button
-                type="button"
-                onClick={handleSaveSignalSchedule}
-                disabled={saving}
-                className="px-4 py-2.5 rounded-xl bg-[#F5A623] hover:bg-[#fbbf24] text-[#07090F] font-extrabold text-xs transition-colors cursor-pointer"
-              >
-                {saving ? "Saving..." : "Save Signal Times"}
-              </button>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleSetWaiting}
+                  disabled={settingWait}
+                  className="px-4 py-2.5 rounded-xl bg-[#121827] hover:bg-[#1a2338] border border-white/15 text-amber-300 font-extrabold text-xs transition-colors cursor-pointer"
+                >
+                  {settingWait ? "Setting..." : "Set Waiting"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveSignalSchedule}
+                  disabled={saving}
+                  className="px-4 py-2.5 rounded-xl bg-[#F5A623] hover:bg-[#fbbf24] text-[#07090F] font-extrabold text-xs transition-colors cursor-pointer"
+                >
+                  {saving ? "Saving..." : "Save Signal Times"}
+                </button>
+              </div>
             </div>
           </div>
         </div>
