@@ -1005,8 +1005,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
               <span>Withdraw</span>
             </button>
             )}
-            {activeTab === "dashboard" ? (
-              <div className="relative shrink-0" ref={notifMenuRef}>
+            <div className="relative shrink-0" ref={notifMenuRef}>
                 <button
                   type="button"
                   onClick={() => {
@@ -1079,14 +1078,8 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                   </div>
                 </div>
               </div>
-            ) : (
-              <button onClick={() => setActiveTab("support")} className="relative p-2.5 rounded-xl bg-[#111726] border border-white/10 hover:border-[#F5A623]/35 text-slate-300 hover:text-white transition-all">
-              <span>🔔</span>
-              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#F5A623] text-[#07090F] text-[10px] font-extrabold flex items-center justify-center">2</span>
-            </button>
-            )}
-            {activeTab === "dashboard" ? (
-              <div className="relative shrink-0" ref={profileMenuRef}>
+
+            <div className="relative shrink-0" ref={profileMenuRef}>
                 <button
                   type="button"
                   onClick={() => {
@@ -1160,13 +1153,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                   </div>
                 </div>
               </div>
-            ) : (
-              <button onClick={() => setActiveTab("profile")} className="flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-xl bg-[#111726] border border-[#F5A623]/25 hover:border-[#F5A623]/55 transition-all">
-              <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#F5A623] to-[#C87D0A] text-[#07090F] font-extrabold text-xs flex items-center justify-center">{initials}</span>
-              <span className="hidden sm:inline text-xs font-semibold text-slate-200 max-w-[110px] truncate">{user.username}</span>
-              <span className="text-[10px] text-slate-400">▾</span>
-            </button>
-            )}
+
           </div>
         </header>
 
