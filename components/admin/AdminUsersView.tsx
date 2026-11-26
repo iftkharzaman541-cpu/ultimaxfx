@@ -319,7 +319,7 @@ export default function AdminUsersView({
                   </span>
                 </td>
                 <td className="py-3.5 text-right space-x-2 whitespace-nowrap">
-                  <button type="button" onClick={() => setHistoryUser(u)} className="px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 font-bold text-[11px] cursor-pointer">Trading History</button>
+                  <button type="button" onClick={() => { setHistoryUser(u); void refresh?.(); }} className="px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 font-bold text-[11px] cursor-pointer">Trading History</button>
                   <button
                     onClick={() => openView(u)}
                     className="px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-300 font-bold text-[11px] cursor-pointer"
@@ -348,9 +348,17 @@ export default function AdminUsersView({
 
       
       {historyUser && (() => {
-        const uid = Number(historyUser.id);
+        const liveUser = ((data as any).users || []).find((x: any) => Number(x.id) === Number(historyUser.id)) || historyUser;
+        const uid = Number(liveUser.id);
         const uTrades = ((data as any).trades || []).filter((t: any) => Number(t.user_id) === uid);
-        const curAssets = Number(historyUser.trading_pool ?? 0) + Number(historyUser.withdrawable_balance ?? 0);
+        const latestTrade = uTrades[0];
+        const livePool = latestTrade && latestTrade.trading_pool_after !== undefined
+          ? Number(latestTrade.trading_pool_after)
+          : Number(liveUser.trading_pool ?? 0);
+        const liveAvail = latestTrade && latestTrade.available_balance_after !== undefined
+          ? Number(latestTrade.available_balance_after)
+          : Number(liveUser.withdrawable_balance ?? 0);
+        const curAssets = livePool + liveAvail;
         return (
           <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setHistoryUser(null)}>
             <div className="rounded-2xl bg-[#0D121E] border border-emerald-400/40 max-w-5xl w-full max-h-[88vh] overflow-y-auto p-6 space-y-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
@@ -360,7 +368,7 @@ export default function AdminUsersView({
                     Trading History — #{historyUser.id} ({historyUser.username})
                   </h3>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Trading Pool: ${Number(historyUser.trading_pool ?? 0).toFixed(2)} • Available: ${Number(historyUser.withdrawable_balance ?? 0).toFixed(2)} • <span className="text-[#F5A623] font-bold">Total Assets: ${curAssets.toFixed(2)}</span>
+                    Trading Pool: ${livePool.toFixed(2)} • Available: ${liveAvail.toFixed(2)} • <span className="text-[#F5A623] font-bold">Total Assets: ${curAssets.toFixed(2)}</span>
                   </p>
                 </div>
                 <button type="button" onClick={() => setHistoryUser(null)} className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 text-xs">✕</button>

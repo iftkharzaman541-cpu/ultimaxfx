@@ -2570,9 +2570,9 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                       ) : tradeHistory.length === 0 ? (
                         <div className="py-7 text-center text-xs text-slate-400">No closed orders yet.</div>
                       ) : (
-                        <div className="overflow-x-auto">
+                        <div className="max-h-[420px] overflow-y-auto overflow-x-auto pr-1" style={{ maxHeight: "420px", overflowY: "auto" }}>
                           <table className="w-full text-left text-[11px] font-mono">
-                            <thead>
+                            <thead className="sticky top-0 z-10 bg-[#0D121E]">
                               <tr className="text-slate-400 border-b border-white/[0.06] font-sans">
                                 <th className="py-1.5">Side</th>
                                 <th className="py-1.5">Entry</th>
