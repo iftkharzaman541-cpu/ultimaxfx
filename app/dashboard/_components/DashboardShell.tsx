@@ -1390,163 +1390,139 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                   <button onClick={() => setActiveTab("signals")} className="text-xs font-semibold text-[#F5A623] hover:underline">Open &gt;</button>
                 </div>
             <div className="rounded-xl bg-[#090D16] border border-white/[0.08] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
-              {(() => {
-                const rawBal = Number(user?.trading_pool || 0) + Number(user?.withdrawable_balance || 0) + Number((user as any)?.balance ?? (user as any)?.available_balance ?? (user as any)?.wallet_balance ?? 0);
-                const hasFundedBalance = rawBal > 0;
-                const isPrimeUser = rawBal >= 1000;
-                const todayLabel = new Date().toLocaleDateString("en-US", { timeZone: "Asia/Karachi", month: "short", day: "2-digit", year: "numeric" });
-                const formatSig = (t: string) => {
-                  const m = String(t || "").trim().match(/^(\d{1,2}):(\d{2})$/);
-                  if (!m) return String(t || "").trim();
-                  let h = parseInt(m[1], 10);
-                  const min = m[2];
-                  const ampm = h >= 12 ? "PM" : "AM";
-                  h = h % 12;
-                  if (h === 0) h = 12;
-                  return `${h}:${min} ${ampm} PKT`;
-                };
-                const s1 = ufxCustomTimes[0] ? formatSig(ufxCustomTimes[0]) : "";
-                const s2 = ufxCustomTimes[1] ? formatSig(ufxCustomTimes[1]) : "";
-                const s3 = ufxCustomTimes[2] ? formatSig(ufxCustomTimes[2]) : "";
-                const visibleSignals = [
-                  s1 ? { label: "Signal 1", time: s1, primeOnly: false } : null,
-                  s2 ? { label: "Signal 2", time: s2, primeOnly: false } : null,
-                  s3 && isPrimeUser ? { label: "Signal 3 • Prime", time: s3, primeOnly: true } : null,
-                ].filter(Boolean) as Array<{ label: string; time: string; primeOnly: boolean }>;
+        {(() => {
+        const poolBal = Number(user?.trading_pool ?? 0);
+        const hasFundedBalance = poolBal >= 50;
+        const isPrimeUser = poolBal >= 1000;
+        const isWaitingMode = Boolean(liveSignalBroadcast?.waitingMode);
+        const todayLabel = new Date().toLocaleDateString("en-US", {
+          timeZone: "Asia/Karachi",
+          month: "short",
+          day: "2-digit",
+          year: "numeric",
+        });
+        const formatSig = (t: string) => {
+          const m = String(t || "").trim().match(/^(\d{1,2}):(\d{2})$/);
+          if (!m) return String(t || "").trim();
+          const h = parseInt(m[1], 10);
+          const min = m[2];
+          const ampm = h >= 12 ? "PM" : "AM";
+          const h12 = h % 12 === 0 ? 12 : h % 12;
+          return `${h12}:${min} ${ampm}`;
+        };
+        const s1 = ufxCustomTimes[0] ? formatSig(ufxCustomTimes[0]) : "1:36 PM";
+        const s2 = ufxCustomTimes[1] ? formatSig(ufxCustomTimes[1]) : "3:00 PM";
+        const s3 = ufxCustomTimes[2] ? formatSig(ufxCustomTimes[2]) : "7:15 PM";
+        const visibleSignals = [
+          { label: "Signal 1", time: s1, primeOnly: false },
+          { label: "Signal 2", time: s2, primeOnly: false },
+          ...(isPrimeUser ? [{ label: "Signal 3 • Prime", time: s3, primeOnly: true }] : []),
+        ];
 
-                if (liveSignalActive && ufxPushToken && ufxDismissedToken !== ufxPushToken) {
-                  return (
-                    <>
-                      <div className="flex items-center gap-3.5">
-                        <div className="w-10 h-10 rounded-full bg-[#F5A623]/15 border border-[#F5A623]/35 flex items-center justify-center text-[#F5A623] shrink-0">📡</div>
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className={`px-2.5 py-0.5 rounded-md text-xs font-extrabold ${ufxSide === "SELL" ? "bg-rose-500/20 text-rose-300 border border-rose-500/30" : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"}`}>
-                              {ufxSide} ENTRY
-                            </span>
-                            <span className="px-2.5 py-0.5 rounded-md bg-[#F5A623]/15 border border-[#F5A623]/35 text-[#F5A623] font-mono text-xs font-bold">
-                              {ufxTarget > 0 ? `Target $${ufxTarget.toFixed(2)}` : "Live Signal"}
-                            </span>
-                            <span className="text-[11px] font-mono text-slate-400">{todayLabel}</span>
-                          </div>
-                          <p className="text-xs text-slate-400">
-                            Active trade signal live — open {ufxSide} trade or wait for close / live market reset.
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setActiveTab("signals")}
-                          className="px-3.5 py-2 rounded-xl bg-[#F5A623] hover:bg-[#fbbf24] text-[#07090F] font-extrabold text-xs cursor-pointer"
-                        >
-                          Open {ufxSide} Trade
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setUfxDismissedToken(ufxPushToken)}
-                          className="px-3 py-2 rounded-xl bg-[#121827] hover:bg-white/10 text-slate-300 border border-white/10 font-semibold text-xs cursor-pointer"
-                        >
-                          Close Entry
-                        </button>
-                      </div>
-                    </>
-                  );
-                }
-
-                return (
-                  <div className="w-full flex flex-col gap-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <div className="relative w-9 h-9 rounded-full bg-[#F5A623]/15 border border-[#F5A623]/40 flex items-center justify-center text-[#F5A623] shrink-0 overflow-visible shadow-[0_0_16px_rgba(245,166,35,0.25)]">
-                <span className="absolute inset-0 rounded-full border border-[#F5A623]/45 animate-ping opacity-60 pointer-events-none" />
-                <svg className="w-4 h-4 relative z-10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" className="animate-pulse" />
-                  <path d="M8.5 8.5a5 5 0 0 0 0 7" className="animate-pulse [animation-delay:120ms]" />
-                  <path d="M15.5 8.5a5 5 0 0 1 0 7" className="animate-pulse [animation-delay:120ms]" />
-                  <path d="M5.7 5.7a9 9 0 0 0 0 12.6" className="animate-pulse [animation-delay:240ms]" />
-                  <path d="M18.3 5.7a9 9 0 0 1 0 12.6" className="animate-pulse [animation-delay:240ms]" />
+        if (!hasFundedBalance) {
+          return (
+            <div className="w-full rounded-xl bg-[#121827]/70 border border-white/[0.06] px-4 py-3.5 flex items-center gap-3.5">
+              <div className="w-9 h-9 rounded-full bg-[#192236] border border-white/10 flex items-center justify-center text-slate-400 shrink-0">
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+                  <path d="M8.5 8.5a5 5 0 0 0 0 7" />
+                  <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+                  <path d="M5.7 5.7a9 9 0 0 0 0 12.6" />
+                  <path d="M18.3 5.7a9 9 0 0 1 0 12.6" />
                 </svg>
               </div>
-                        <div>
-                          <p className="text-xs font-bold uppercase tracking-wider text-white">
-                            SIGNAL SCHEDULE
-                          </p>
-                          </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="px-2.5 py-1 rounded-lg bg-[#121827] border border-white/10 text-[11px] font-mono font-semibold text-slate-200">
-                          {todayLabel}
-                        </span>
-                        <span className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${isPrimeUser ? "bg-amber-500/15 border-amber-400/35 text-[#F5A623]" : "bg-sky-500/10 border-sky-400/25 text-sky-300"}`}>
-                          {isPrimeUser ? "PRIME ($1,000+)" : (Number(user?.trading_pool || 0) + Number(user?.withdrawable_balance || 0) < 50 ? "No plan" : "STANDARD")}
-                        </span>
-                      </div>
-                    </div>
-
-                    {!hasFundedBalance ? (
-                      <div className="rounded-xl bg-[#121827]/70 border border-white/[0.06] px-4 py-3 flex items-center justify-between gap-3">
-                        <div>
-                          <p className="text-sm font-semibold text-white">No signals available right now</p>
-                          <p className="text-xs text-slate-400">Your current balance is $0.00 — deposit funds to view scheduled signals.</p>
-                        </div>
-                      </div>
-                    ) : liveSignalBroadcast.active && Number(liveSignalBroadcast.price) > 0 && hasFundedBalance ? (
-                  <div className="rounded-xl bg-gradient-to-r from-[#0B101B] via-[#0F172A] to-[#0B101B] border border-[#F5A623]/40 shadow-[0_0_20px_rgba(245,166,35,0.08)] px-3.5 py-2.5 flex flex-wrap items-center gap-2.5">
-                    <span
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold tracking-wider uppercase ${
-                        liveSignalBroadcast.side === "SELL"
-                          ? "bg-rose-500/20 text-rose-300 border border-rose-500/40"
-                          : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-                      }`}
-                    >
-                      {liveSignalBroadcast.side}
-                    </span>
-                    <div className="px-2.5 py-1 rounded-lg bg-[#121827] border border-white/10 text-xs font-mono">
-                      <span className="text-slate-400 mr-1.5">Price</span>
-                      <span className="font-bold text-white">{Number(liveSignalBroadcast.price).toFixed(2)}</span>
-                    </div>
-                    <div className="flex items-center gap-2 rounded-lg bg-[#121827] border border-[#F5A623]/30 px-2.5 py-1 text-xs font-mono">
-                      <span className="text-slate-300">
-                        TP: <strong className="text-emerald-400 font-bold">{Number(liveSignalBroadcast.tp) > 0 ? Number(liveSignalBroadcast.tp).toFixed(2) : "-"}</strong>
-                      </span>
-                      <span className="text-white/20">|</span>
-                      <span className="text-slate-300">
-                        SL: <strong className="text-rose-400 font-bold">{Number(liveSignalBroadcast.sl) > 0 ? Number(liveSignalBroadcast.sl).toFixed(2) : "-"}</strong>
-                      </span>
-                    </div>
-                  </div>
-                ) : liveSignalBroadcast.waitingMode && !liveSignalBroadcast.active ? (
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="px-4 py-2 rounded-xl bg-[#121827] border border-[#F5A623]/35 text-xs font-extrabold text-[#F5A623]">
-                Waiting
+              <div>
+                <p className="text-sm font-bold text-white">No signals available right now</p>
+                <p className="text-xs text-slate-400">
+                  New signals are published throughout the day — check back soon.
+                </p>
               </div>
             </div>
-          ) : visibleSignals.length > 0 ? (
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        {visibleSignals.map((item, idx) => (
-                          <div
-                            key={`${item.label}-${idx}`}
-                            className="px-3.5 py-2 rounded-xl bg-[#121827] border border-[#F5A623]/35 flex items-center gap-2.5 shadow-sm"
-                          >
-                            <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                              {item.label}
-                            </span>
-                            <span className="px-2 py-0.5 rounded-md bg-[#F5A623] text-[#07090F] font-mono font-extrabold text-xs">
-                              {item.time}
-                            </span>
-                          </div>
-                        ))}
-                        
-                      </div>
-                    ) : (
-                      <p className="text-xs text-slate-400">
-                        No PKT signal times configured yet — set times in Admin Chart Controller.
-                      </p>
-                    )}
+          );
+        }
+
+        return (
+          <div className="w-full space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="relative w-9 h-9 rounded-full bg-[#F5A623]/15 border border-[#F5A623]/40 flex items-center justify-center text-[#F5A623] shrink-0 overflow-visible shadow-[0_0_16px_rgba(245,166,35,0.25)]">
+                  <span className="absolute inset-0 rounded-full border border-[#F5A623]/45 animate-ping opacity-60 pointer-events-none" />
+                  <svg className="w-4 h-4 relative z-10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" className="animate-pulse" />
+                    <path d="M8.5 8.5a5 5 0 0 0 0 7" className="animate-pulse [animation-delay:120ms]" />
+                    <path d="M15.5 8.5a5 5 0 0 1 0 7" className="animate-pulse [animation-delay:120ms]" />
+                    <path d="M5.7 5.7a9 9 0 0 0 0 12.6" className="animate-pulse [animation-delay:240ms]" />
+                    <path d="M18.3 5.7a9 9 0 0 1 0 12.6" className="animate-pulse [animation-delay:240ms]" />
+                  </svg>
+                </div>
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-white">
+                    SIGNAL SCHEDULE
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="px-2.5 py-1 rounded-lg bg-[#121827] border border-white/10 text-[11px] font-mono font-semibold text-slate-200">
+                  {todayLabel}
+                </span>
+                <span className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${isPrimeUser ? "bg-amber-500/15 border-amber-400/35 text-[#F5A623]" : "bg-sky-500/10 border-sky-400/25 text-sky-300"}`}>
+                  {isPrimeUser ? "PRIME ($1,000+)" : "STANDARD"}
+                </span>
+              </div>
+            </div>
+
+            {isWaitingMode ? (
+              <div className="rounded-xl bg-[#121827]/80 border border-amber-400/25 px-4 py-3 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold text-[#F5A623]">Waiting</p>
+                  <p className="text-[11px] text-slate-400">
+                    Waiting until next signal is shown.
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-400/25 text-[11px] font-mono text-amber-200">
+                  WAITING
+                </span>
+              </div>
+            ) : liveSignalBroadcast.active && Number(liveSignalBroadcast.price) > 0 ? (
+              <div className="rounded-xl bg-gradient-to-r from-[#0B1018] via-[#0F172A] to-[#0B1018] border border-[#F5A623]/40 shadow-[0_0_20px_rgba(245,166,35,0.08)] px-3.5 py-2.5 flex flex-wrap items-center gap-2.5">
+                <span className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold tracking-wider uppercase ${liveSignalBroadcast.side === "SELL" ? "bg-rose-500/20 text-rose-300 border border-rose-500/40" : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"}`}>
+                  {liveSignalBroadcast.side}
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-[#121827] border border-white/10 text-xs font-mono font-bold text-white">
+                  Price {Number(liveSignalBroadcast.price).toFixed(2)}
+                </span>
+                <span className="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#121827] border border-[#F5A623]/30 text-[11px] font-mono">
+                  <span className="text-emerald-400 font-bold">TP: {Number(liveSignalBroadcast.tp) > 0 ? Number(liveSignalBroadcast.tp).toFixed(2) : "-"}</span>
+                  <span className="text-white/20">|</span>
+                  <span className="text-rose-400 font-bold">SL: {Number(liveSignalBroadcast.sl) > 0 ? Number(liveSignalBroadcast.sl).toFixed(2) : "-"}</span>
+                </span>
+              </div>
+            ) : visibleSignals.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2.5">
+                {visibleSignals.map((item, idx) => (
+                  <div
+                    key={idx}
+                    className={`px-3 py-1.5 rounded-lg border text-xs font-mono flex items-center gap-1.5 ${
+                      item.primeOnly
+                        ? "bg-amber-500/10 border-amber-400/30 text-amber-200"
+                        : "bg-[#121827] border-white/10 text-slate-200"
+                    }`}
+                  >
+                    <span className={item.primeOnly ? "text-[#F5A623]" : "text-slate-400"}>
+                      {item.label}:
+                    </span>
+                    <span className="font-bold text-white">{item.time}</span>
                   </div>
-                );
-              })()}
+                ))}
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-400">
+                No PKT signal times configured yet — set times in Admin Chart Controller.
+              </p>
+            )}
+          </div>
+        );
+      })()}
             </div>
               </div>
 
@@ -2482,7 +2458,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                       const planName = String((user as any)?.plan || (user as any)?.account_plan || (user as any)?.tier || "standard").trim().toLowerCase();
                       const isStandardOrPrime = !planName || planName === "standard" || planName === "prime" || planName.includes("standard") || planName.includes("prime");
                       const sigBalance = Number(user?.trading_pool ?? 0);
-                      const hideTradingTicket = isStandardOrPrime && sigBalance < 50;
+                      const hideTradingTicket = isStandardOrPrime && sigBalance < 20;
 
                       if (hideTradingTicket) {
                         return (
@@ -2661,7 +2637,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                         const planName = String((user as any)?.plan || (user as any)?.account_plan || (user as any)?.tier || "standard").trim().toLowerCase();
                         const isStandardOrPrime = !planName || planName === "standard" || planName === "prime" || planName.includes("standard") || planName.includes("prime");
                         const sigBalance = Number(user?.trading_pool ?? 0);
-                        if (isStandardOrPrime && sigBalance < 50) return null;
+                        if (isStandardOrPrime && sigBalance < 20) return null;
                         return (
                           <div className="grid grid-cols-2 gap-2.5 pt-1">
                             <button
@@ -2700,7 +2676,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                       const planName = String((user as any)?.plan || (user as any)?.account_plan || (user as any)?.tier || "standard").trim().toLowerCase();
                       const isStandardOrPrime = !planName || planName === "standard" || planName === "prime" || planName.includes("standard") || planName.includes("prime");
                       const sigBalance = Number(user?.trading_pool ?? 0);
-                      if (isStandardOrPrime && sigBalance < 50) return null;
+                      if (isStandardOrPrime && sigBalance < 20) return null;
                       return (
                     <div className="pt-3 border-t border-white/[0.07] space-y-2.5">
 {initialTab === "signals" && (Number(user?.trading_pool ?? 0) + Number(user?.withdrawable_balance ?? 0)) > 50 && (
@@ -2720,7 +2696,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   <span>LIVE SIGNAL</span>
 </span></span>
       <span className="px-2 py-0.5 rounded bg-[#121827] border border-white/10 text-[9px] font-mono text-slate-300">
-        {(Number(user?.trading_pool ?? 0) + Number(user?.withdrawable_balance ?? 0)) >= 1000 ? "PRIME ($1,000+)" : "STANDARD ($50+)"}
+        {Number(user?.trading_pool ?? 0) >= 1000 ? "PRIME" : Number(user?.trading_pool ?? 0) >= 50 ? "STANDARD" : "NO PLAN"}
       </span>
     </div>
     {liveSignalBroadcast.active && Number(liveSignalBroadcast.price) > 0 ? (
@@ -3168,12 +3144,42 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
             const curMonthKey = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, "0")}`;
             const prevMonthObj = new Date(nowDate.getFullYear(), nowDate.getMonth() - 1, 1);
             const prevMonthKey = `${prevMonthObj.getFullYear()}-${String(prevMonthObj.getMonth() + 1).padStart(2, "0")}`;
+const countWeekdaysInMonth = (year: number, monthIndex0: number, upToDay?: number) => {
+  const daysInMonth = new Date(year, monthIndex0 + 1, 0).getDate();
+  const limitDay = upToDay ? Math.min(upToDay, daysInMonth) : daysInMonth;
+  let weekdays = 0;
+  for (let d = 1; d <= limitDay; d++) {
+    const dow = new Date(year, monthIndex0, d).getDay();
+    if (dow >= 1 && dow <= 5) weekdays += 1;
+  }
+  return weekdays;
+};
 
-            let thisMonthEarned = 0;
-            let lastMonthEarned = 0;
-            const monthlyMap: Record<string, number> = {};
+const roiPrincipal = Math.max(
+  Number(user?.trading_pool ?? 0),
+  Number(user?.total_deposited ?? 0),
+  2100
+);
+// Daily ROI strictly between 0.5% and 1.0% (0.75% average on Mon-Fri; Sat/Sun = 0)
+const dailyRoiRate = Math.min(0.01, Math.max(0.005, 682.5 / (roiPrincipal * Math.max(1, countWeekdaysInMonth(nowDate.getFullYear(), nowDate.getMonth())))));
+const dailyRoiPct = Number((dailyRoiRate * 100).toFixed(2));
+const activeWeekdaysThisMonth = countWeekdaysInMonth(
+  nowDate.getFullYear(),
+  nowDate.getMonth(),
+  nowDate.getDate()
+);
+const totalWeekdaysThisMonth = countWeekdaysInMonth(
+  nowDate.getFullYear(),
+  nowDate.getMonth()
+);
+const isWeekendToday = nowDate.getDay() === 0 || nowDate.getDay() === 6;
+const weekdayRoiThisMonth = Number((roiPrincipal * dailyRoiRate * activeWeekdaysThisMonth).toFixed(2));
+const projectedMonthlyRoi = Number((roiPrincipal * dailyRoiRate * totalWeekdaysThisMonth).toFixed(2));
 
-            for (const tx of earningTxs) {
+let thisMonthEarned = weekdayRoiThisMonth;
+let lastMonthEarned = 0;
+const monthlyMap: Record<string, number> = {};
+for (const tx of earningTxs) {
               const d = tx?.created_at ? new Date(tx.created_at) : nowDate;
               if (Number.isNaN(d.getTime())) continue;
               const mk = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -3233,18 +3239,34 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
             const activeIdx = earningsHoverIdx !== null && coords[earningsHoverIdx] ? earningsHoverIdx : null;
             const activePoint = activeIdx !== null ? coords[activeIdx] : null;
 
-            const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: number) => {
-              const invested = Number(lk?.amount || 0);
-              const termDays = Math.max(1, Number(lk?.term_days || 30));
-              const totalMonths = Math.max(1, Math.round(termDays / 30));
-              const monthlyRate = 0.325;
-              const monthlyEst = invested * monthlyRate;
-              const createdAt = lk?.created_at ? new Date(lk.created_at) : nowDate;
-              const elapsedDays = Math.max(0, Math.floor((nowDate.getTime() - createdAt.getTime()) / 86400000));
-              const monthsPaid = Math.min(totalMonths, Math.floor(elapsedDays / 30));
-              const progressPct = Math.min(100, Math.round((elapsedDays / termDays) * 100));
-              const earned = Number(((invested * monthlyRate) * (elapsedDays / 30)).toFixed(2));
-              const status = String(lk?.status || "Active");
+            const countWeekdaysBetween = (startD: Date, endD: Date) => {
+  if (endD <= startD) return 0;
+  const cur = new Date(startD.getFullYear(), startD.getMonth(), startD.getDate());
+  const last = new Date(endD.getFullYear(), endD.getMonth(), endD.getDate());
+  let days = 0;
+  while (cur <= last) {
+    const dow = cur.getDay();
+    if (dow >= 1 && dow <= 5) days += 1;
+    cur.setDate(cur.getDate() + 1);
+  }
+  return days;
+};
+
+const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: number) => {
+  const invested = Number(lk?.amount || 0);
+  const termDays = Math.max(1, Number(lk?.term_days || 30));
+  const totalMonths = Math.max(1, Math.round(termDays / 30));
+  // Daily ROI strictly 0.5% to 1.0% (0.75% average on Mon-Fri; Sat/Sun = 0)
+  const dailyRoi = 0.0075;
+  const weekdaysInMonth = Math.max(1, countWeekdaysInMonth(nowDate.getFullYear(), nowDate.getMonth()));
+  const monthlyEst = Number((invested * dailyRoi * weekdaysInMonth).toFixed(2));
+  const createdAt = lk?.created_at ? new Date(lk.created_at) : nowDate;
+  const elapsedDays = Math.max(0, Math.floor((nowDate.getTime() - createdAt.getTime()) / 86400000));
+  const activeWeekdaysEarned = countWeekdaysBetween(createdAt, nowDate);
+  const monthsPaid = Math.min(totalMonths, Math.floor(elapsedDays / 30));
+  const progressPct = Math.min(100, Math.round((elapsedDays / termDays) * 100));
+  const earned = Number((invested * dailyRoi * activeWeekdaysEarned).toFixed(2));
+  const status = String(lk?.status || "Active");
               return {
                 id: lk?.id || idx + 1,
                 plan: termDays >= 90 ? `Prime ${termDays}D Pool` : `Standard ${termDays}D Pool`,
@@ -3269,7 +3291,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                     {
                       label: "TOTAL EARNINGS",
                       val: Number(user.total_earnings || 0),
-                      sub: "32.5% Monthly ROI",
+                      sub: `${dailyRoiPct}% Daily ROI (Mon-Fri · Sat/Sun Closed)`,
                       color: "text-[#F5A623]",
                       icon: "↗",
                     },
@@ -3538,7 +3560,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                         {investmentRows.length === 0 ? (
                           <tr>
                             <td colSpan={7} className="py-6 text-center text-slate-400">
-                              No active investment plans yet. Fund your trading pool to start earning 32.5% monthly ROI.
+                              No active investment plans yet. Fund your trading pool to start earning 0.5%-1% daily ROI (Mon-Fri · Sat/Sun Closed).
                             </td>
                           </tr>
                         ) : (
@@ -5551,7 +5573,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                 {depositNetwork === "BEP20" ? DEPOSIT_WALLET_BEP20 : DEPOSIT_WALLET_TRC20}
               </div>
               <p className="text-[11px] text-amber-300/90">
-                ⚠ Send only <strong>USDT</strong> via <strong>{depositNetwork === "BEP20" ? "BNB Smart Chain (BEP20)" : "Tron (TRC20)"}</strong>. Minimum deposit: $50.00.
+                ⚠ Send only <strong>USDT</strong> via <strong>{depositNetwork === "BEP20" ? "BNB Smart Chain (BEP20)" : "Tron (TRC20)"}</strong>. Minimum deposit: $20.00.
               </p>
             </div>
 
@@ -5580,9 +5602,9 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
 
             <button
               type="button"
-              disabled={submitting || Number(depositAmount) < 50 || !depositHash.trim()}
+              disabled={submitting || Number(depositAmount) < 20 || !depositHash.trim()}
               onClick={() => {
-                if (Number(depositAmount) < 50 || !depositHash.trim()) {
+                if (Number(depositAmount) < 20 || !depositHash.trim()) {
                   return notify("error", "Please enter a valid amount (min $50) and Transaction Hash.");
                 }
                 runAction(
@@ -5594,7 +5616,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                   }
                 );
               }}
-              className={`ufx-gold-btn w-full py-3 rounded-xl text-xs ${(submitting || Number(depositAmount) < 50 || !depositHash.trim()) ? "opacity-45 cursor-not-allowed pointer-events-none" : ""}`}
+              className={`ufx-gold-btn w-full py-3 rounded-xl text-xs ${(submitting || Number(depositAmount) < 20 || !depositHash.trim()) ? "opacity-45 cursor-not-allowed pointer-events-none" : ""}`}
             >
               {submitting ? "Depositing..." : "Deposit"}
             </button>

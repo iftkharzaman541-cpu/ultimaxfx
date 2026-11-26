@@ -62,8 +62,8 @@ export async function POST(req: NextRequest) {
       const net = ["BEP20", "TRC20"].includes(String(payload?.network || "").toUpperCase())
         ? String(payload?.network).toUpperCase()
         : "BEP20";
-      if (amount < 50) {
-        return NextResponse.json({ error: "Minimum USDT deposit is $50.00." }, { status: 400 });
+      if (amount < 20) {
+        return NextResponse.json({ error: "Minimum USDT deposit is $20.00." }, { status: 400 });
       }
       if (!txHash) {
         return NextResponse.json({ error: "Transaction hash / TXID is required." }, { status: 400 });
