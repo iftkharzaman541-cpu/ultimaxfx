@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Pool } from "pg";
-import { runTradingPoolEngine } from "@/lib/tradingPoolEngine";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
@@ -22,7 +21,25 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    await client.query(`CREATE TABLE IF NOT EXISTS trades (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, symbol VARCHAR(32) DEFAULT 'XAUUSD', side VARCHAR(16) DEFAULT 'BUY', lot_size NUMERIC(12,4) DEFAULT 0.01, entry_price NUMERIC(14,4) DEFAULT 0, exit_price NUMERIC(14,4) DEFAULT 0, status VARCHAR(24) DEFAULT 'CLOSED', pnl NUMERIC(14,4) DEFAULT 0, trading_pool_after NUMERIC(14,4) DEFAULT 0, available_balance_after NUMERIC(14,4) DEFAULT 0, pool_target_after NUMERIC(14,4) DEFAULT 0, ticket_code VARCHAR(64), created_at TIMESTAMP DEFAULT NOW(), closed_at TIMESTAMP DEFAULT NOW())`).catch(() => {});
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS trades (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        symbol VARCHAR(32) DEFAULT 'XAUUSD',
+        side VARCHAR(16) DEFAULT 'BUY',
+        lot_size NUMERIC(12,4) DEFAULT 0.01,
+        entry_price NUMERIC(14,4) DEFAULT 0,
+        exit_price NUMERIC(14,4) DEFAULT 0,
+        status VARCHAR(24) DEFAULT 'CLOSED',
+        pnl NUMERIC(14,4) DEFAULT 0,
+        trading_pool_after NUMERIC(14,4) DEFAULT 0,
+        available_balance_after NUMERIC(14,4) DEFAULT 0,
+        pool_target_after NUMERIC(14,4) DEFAULT 0,
+        ticket_code VARCHAR(64),
+        created_at TIMESTAMP DEFAULT NOW(),
+        closed_at TIMESTAMP DEFAULT NOW()
+      )
+    `).catch(() => {});
     await client.query(`ALTER TABLE trades ADD COLUMN IF NOT EXISTS ticket_code VARCHAR(64)`).catch(() => {});
     await client.query("BEGIN");
 
@@ -51,8 +68,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "User not found" }, { status: 404 });
     }
 
-    let symbol = String(body?.symbol || "XAUUSD");
-    let side = String(body?.side || "BUY");
+    const symbol = String(body?.symbol || "XAUUSD");
+    const side = String(body?.side || "BUY");
 
     const uRes = await client.query(
       `SELECT COALESCE(trading_pool, 0)::float AS trading_pool,
@@ -61,27 +78,40 @@ export async function POST(req: NextRequest) {
        FROM users WHERE id = $1 FOR UPDATE`,
       [userId]
     );
+    if ((uRes.rowCount ?? 0) === 0) {
+      await client.query("ROLLBACK");
+      return NextResponse.json({ ok: false, error: "User record not found" }, { status: 404 });
+    }
+
     const curPool = Number(uRes.rows[0]?.trading_pool ?? 0);
     const curAvail = Number(uRes.rows[0]?.withdrawable_balance ?? 0);
     const curTarget = Number(uRes.rows[0]?.pool_target ?? 0);
-    const nextPool = body?.tradingPool !== undefined ? Number(body.tradingPool) : curPool;
+
+    const nextPool =
+      body?.tradingPool !== undefined && Number.isFinite(Number(body.tradingPool))
+        ? Math.round(Number(body.tradingPool) * 100) / 100
+        : curPool;
     const nextAvail =
-      body?.availableBalance !== undefined
-        ? Number(body.availableBalance)
+      body?.availableBalance !== undefined && Number.isFinite(Number(body.availableBalance))
+        ? Math.round(Number(body.availableBalance) * 100) / 100
         : Math.round((curAvail + realizedPnl) * 100) / 100;
-    const nextTarget = body?.poolTarget !== undefined ? Number(body.poolTarget) : curTarget;
-    const result: any = {
-      realizedPnl,
-      state: {
-        tradingPool: Number.isFinite(nextPool) ? nextPool : curPool,
-        availableBalance: Number.isFinite(nextAvail) ? nextAvail : curAvail,
-        poolTarget: Number.isFinite(nextTarget) ? nextTarget : curTarget,
-        tier: (Number.isFinite(nextPool) ? nextPool : curPool) + (Number.isFinite(nextAvail) ? nextAvail : curAvail) >= 1000 ? "Prime" : "Standard",
-      },
-    };
+    const nextTarget =
+      body?.poolTarget !== undefined && Number.isFinite(Number(body.poolTarget))
+        ? Math.round(Number(body.poolTarget) * 100) / 100
+        : curTarget;
 
+    await client.query(
+      `UPDATE users
+       SET trading_pool = $1,
+           withdrawable_balance = $2,
+           pool_target = $3
+       WHERE id = $4`,
+      [nextPool, nextAvail, nextTarget, userId]
+    );
 
+    const tier = nextPool + nextAvail >= 1000 ? "Prime" : "Standard";
     const ticketCode = `UFX-TKT-${Date.now().toString(36).toUpperCase()}-${userId}-${Math.floor(100 + Math.random() * 900)}`;
+
     let updatedCount = 0;
     if (tradeId > 0) {
       const updRes = await client.query(
@@ -102,9 +132,9 @@ export async function POST(req: NextRequest) {
           entryPrice,
           exitPrice,
           realizedPnl,
-          result.state.tradingPool,
-          result.state.availableBalance,
-          result.state.poolTarget,
+          nextPool,
+          nextAvail,
+          nextTarget,
           tradeId,
           userId,
           ticketCode,
@@ -125,9 +155,9 @@ export async function POST(req: NextRequest) {
           entryPrice,
           exitPrice,
           realizedPnl,
-          result.state.tradingPool,
-          result.state.availableBalance,
-          result.state.poolTarget,
+          nextPool,
+          nextAvail,
+          nextTarget,
           ticketCode,
         ]
       );
@@ -135,18 +165,17 @@ export async function POST(req: NextRequest) {
 
     await client.query("COMMIT");
 
-    const totalAssets =
-      Math.round((result.state.tradingPool + result.state.availableBalance) * 100) / 100;
+    const totalAssets = Math.round((nextPool + nextAvail) * 100) / 100;
 
     return NextResponse.json({
       ok: true,
       userId,
-      tier: result.tier,
+      tier,
       balances: {
-        trading_pool: result.state.tradingPool,
-        available_balance: result.state.availableBalance,
-        withdrawable_balance: result.state.availableBalance,
-        pool_target: result.state.poolTarget,
+        trading_pool: nextPool,
+        available_balance: nextAvail,
+        withdrawable_balance: nextAvail,
+        pool_target: nextTarget,
         total_assets: totalAssets,
       },
     });

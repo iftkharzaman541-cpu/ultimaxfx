@@ -170,6 +170,9 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
     sl?: number;
     openedAt: string;
   }>>([]);
+  const [editingTpSlId, setEditingTpSlId] = useState<string | null>(null);
+  const [tpSlDrafts, setTpSlDrafts] = useState<Record<string, { tp: string; sl: string }>>({});
+  const tpSlGraceRef = useRef<number>(0);
   const [tradeHistory, setTradeHistory] = useState<Array<{
     id: string;
     side: "BUY" | "SELL";
@@ -404,6 +407,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
     // Auto-execute Pending Limit Orders & TP/SL on every live price tick
   useEffect(() => {
     if (activeTab !== "signals") return;
+    if (editingTpSlId !== null) return;
     const curPrice = goldData.price;
     if (!curPrice || curPrice <= 0) return;
 
@@ -443,37 +447,43 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
     }
 
     if (openPositions.length > 0) {
+      const livePrice = Number(goldData.price || 0);
+      if (livePrice <= 0) return;
       const closedList: Array<{ pos: (typeof openPositions)[number]; exitP: number; reason: string }> = [];
-      const stayOpen: typeof openPositions = [];
       for (const pos of openPositions) {
         let hitReason = "";
-        let exitP = curPrice;
-        if (pos.tp) {
-          const tpHit = pos.side === "BUY" ? curPrice >= pos.tp : curPrice <= pos.tp;
-          if (tpHit) {
-            hitReason = "TP Hit";
-            exitP = pos.tp;
+        let exitP = livePrice;
+        const tpVal = Number((pos as any).tp ?? 0);
+        const slVal = Number((pos as any).sl ?? 0);
+        if (Date.now() >= tpSlGraceRef.current) {
+          if (Number.isFinite(tpVal) && tpVal > 0) {
+            const tpHit = pos.side === "BUY" ? livePrice >= tpVal : livePrice <= tpVal;
+            if (tpHit) {
+              hitReason = "TP Hit";
+              exitP = tpVal;
+            }
           }
-        }
-        if (!hitReason && pos.sl) {
-          const slHit = pos.side === "BUY" ? curPrice <= pos.sl : curPrice >= pos.sl;
-          if (slHit) {
-            hitReason = "SL Hit";
-            exitP = pos.sl;
+          if (!hitReason && Number.isFinite(slVal) && slVal > 0) {
+            const slHit = pos.side === "BUY" ? livePrice <= slVal : livePrice >= slVal;
+            if (slHit) {
+              hitReason = "SL Hit";
+              exitP = slVal;
+            }
           }
         }
         if (hitReason) closedList.push({ pos, exitP, reason: hitReason });
-        else stayOpen.push(pos);
       }
       if (closedList.length > 0) {
-        setOpenPositions(stayOpen);
-        setTradeHistory((prev) => [
-          ...closedList.map(({ pos, exitP, reason }) => {
-            const diff = pos.side === "BUY" ? exitP - pos.entryPrice : pos.entryPrice - exitP;
-            const pnl = Number((diff * pos.sizeOz).toFixed(2));
+        const closedIds = new Set(closedList.map((x) => x.pos.id));
+        setOpenPositions((prev) => prev.filter((item) => !closedIds.has(item.id)));
+        setEditingTpSlId((cur) => (cur && closedIds.has(cur) ? null : cur));
+        applyClosedTradesToPoolAndHistory(
+          closedList.map(({ pos, exitP, reason }) => {
+            const lotForClose = Math.max(0.01, Number((pos as any).lotSize ?? pos.sizeOz ?? 0.01));
+            const pnl = computeForexPnlUsd(pos.side, Number(pos.entryPrice || exitP), exitP, lotForClose);
             const roe = pos.margin > 0 ? Number(((pnl / pos.margin) * 100).toFixed(2)) : 0;
             return {
-              id: pos.id,
+              id: `${pos.id}-${Date.now()}`,
               side: pos.side,
               entryPrice: pos.entryPrice,
               exitPrice: Number(exitP.toFixed(2)),
@@ -484,12 +494,51 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
               reason,
               closedAt: new Date().toTimeString().slice(0, 8),
             };
-          }),
-          ...prev,
-        ]);
+          })
+        );
+        for (const { pos, exitP } of closedList) {
+          const lotForClose = Math.max(0.01, Number((pos as any).lotSize ?? pos.sizeOz ?? 0.01));
+          const pnl = computeForexPnlUsd(pos.side, Number(pos.entryPrice || exitP), exitP, lotForClose);
+          void fetch("/api/trades/close", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              userId: Number((user as any)?.id || 0),
+              email: String((user as any)?.email || ""),
+              symbol: "XAUUSD",
+              side: pos.side,
+              entryPrice: Number((pos.entryPrice ?? exitP).toFixed(2)),
+              lotSize: lotForClose,
+              realizedPnl: pnl,
+              exitPrice: Number(exitP.toFixed(2)),
+            }),
+          })
+            .then((r) => r.json())
+            .then((data) => {
+              if (data?.ok && data?.balances) {
+                setUser((prev: any) =>
+                  prev
+                    ? {
+                        ...prev,
+                        id: prev.id || data.userId,
+                        trading_pool: Number(data.balances.trading_pool ?? prev.trading_pool ?? 0),
+                        withdrawable_balance: Number(
+                          data.balances.withdrawable_balance ??
+                            data.balances.available_balance ??
+                            prev.withdrawable_balance ??
+                            0
+                        ),
+                        pool_target: Number(data.balances.pool_target ?? prev.pool_target ?? 0),
+                      }
+                    : prev
+                );
+              }
+            })
+            .catch(() => {});
+        }
       }
     }
-  }, [activeTab, goldData.price, pendingOrders, openPositions]);
+  }, [activeTab, goldData.price, editingTpSlId, pendingOrders, openPositions]);
 
   useEffect(() => {
     if (activeTab !== "signals") return;
@@ -599,6 +648,12 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
         setGoldData((prev) => ({
           ...prev,
           price: p,
+          ...(ctrlOn
+            ? {
+                bid: Number((p - 0.25).toFixed(2)),
+                ask: Number((p + 0.25).toFixed(2)),
+              }
+            : {}),
           changePct: Number(j.changePct ?? prev.changePct),
           high24h: Number(j.high24h ?? prev.high24h),
           low24h: Number(j.low24h ?? prev.low24h),
@@ -620,7 +675,14 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
 
     setCandles([]);
     loadBackend(true);
-    const pollId = setInterval(() => { if (typeof document === 'undefined' || document.visibilityState === 'visible') loadBackend(true); }, 5000);
+    let pollCounter = 0;
+    const pollId = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      pollCounter += 1;
+      if (controllerActive || pollCounter % 4 === 0) {
+        loadBackend(false);
+      }
+    }, 1000);
 
     const wsInterval = signalTimeframe === "1m" ? "1m" : signalTimeframe === "15m" ? "15m" : signalTimeframe === "1H" ? "1h" : signalTimeframe === "4H" ? "4h" : signalTimeframe === "1D" ? "1d" : "1w";
     let ws: WebSocket | null = null;
@@ -644,8 +706,8 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
               setGoldData((prev) => ({
                 ...prev,
                 price: mid,
-                bid: Number(bid.toFixed(2)),
-                ask: Number(ask.toFixed(2)),
+                bid: Number((mid - 0.25).toFixed(2)),
+                ask: Number((mid + 0.25).toFixed(2)),
                 high24h: Math.max(prev.high24h, mid),
                 low24h: Math.min(prev.low24h, mid),
               }));
@@ -2025,9 +2087,9 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
               ? `${padL + slotW / 2},${padT + plotH} ${emaPoints.join(" ")} ${padL + (displayList.length - 1) * slotW + slotW / 2},${padT + plotH}`
               : "";
 
-            const bestAsk = goldData.ask || Number((p + 0.03).toFixed(2));
-            const bestBid = goldData.bid || Number((p - 0.03).toFixed(2));
-            const spread = Math.max(0.02, Number((bestAsk - bestBid).toFixed(2)));
+            const bestAsk = Number((p + 0.25).toFixed(2));
+            const bestBid = Number((p - 0.25).toFixed(2));
+            const spread = 0.5;
 
             const asks = [7, 6, 5, 4, 3, 2, 1].map((step) => {
               const wave = Math.sin(obTick * 0.65 + step * 1.25);
@@ -2139,7 +2201,103 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
               setTimeout(() => setTradeNotice(null), 2500);
             };
 
-            const handleClosePosition = (posId: string) => {
+            const updatePositionTpSl = (posId: string, field: "tp" | "sl", rawVal: string) => {
+  const cleaned = rawVal.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1");
+  const posObj = openPositions.find((x) => x.id === posId);
+  setTpSlDrafts((prev) => {
+    const cur = prev[posId] ?? {
+      tp: (posObj as any)?.tp !== undefined && (posObj as any)?.tp !== null ? String((posObj as any).tp) : "",
+      sl: (posObj as any)?.sl !== undefined && (posObj as any)?.sl !== null ? String((posObj as any).sl) : "",
+    };
+    return {
+      ...prev,
+      [posId]: {
+        ...cur,
+        [field]: cleaned,
+      },
+    };
+  });
+};
+
+const applyPositionTpSl = (posId: string) => {
+  const posObj = openPositions.find((x) => x.id === posId);
+  const draft = tpSlDrafts[posId] ?? {
+    tp: (posObj as any)?.tp !== undefined && (posObj as any)?.tp !== null ? String((posObj as any).tp) : "",
+    sl: (posObj as any)?.sl !== undefined && (posObj as any)?.sl !== null ? String((posObj as any).sl) : "",
+  };
+
+  const toNum = (s: string) => {
+    const t = s.trim();
+    if (!t) return undefined;
+    const n = Number(t);
+    return Number.isFinite(n) && n > 0 ? Number(n.toFixed(4)) : undefined;
+  };
+
+  const nextTp = toNum(draft.tp);
+  const nextSl = toNum(draft.sl);
+
+  setOpenPositions((prev) =>
+    prev.map((item) => (item.id === posId ? { ...item, tp: nextTp, sl: nextSl } : item))
+  );
+  tpSlGraceRef.current = Date.now() + 300;
+  setEditingTpSlId(null);
+};
+
+const closePositionAtPrice = (posId: string, exitPriceOverride: number, reasonText: string) => {
+  const target = openPositions.find((x) => x.id === posId);
+  if (!target) return;
+  const closeP = Number(exitPriceOverride || 0);
+  if (closeP <= 0) return;
+  const lotForClose = Math.max(0.01, Number((target as any).lotSize ?? target.sizeOz ?? 0.01));
+  const pnl = computeForexPnlUsd(target.side, Number(target.entryPrice || closeP), closeP, lotForClose);
+  const roe = target.margin > 0 ? Number(((pnl / target.margin) * 100).toFixed(2)) : 0;
+
+  const prevPool = Number((user as any)?.trading_pool ?? 0);
+  const prevAvail = Number((user as any)?.withdrawable_balance ?? 0);
+  const prevTarget = Number((user as any)?.pool_target ?? prevPool);
+
+  const engineOut = runTradingPoolEngine({
+    current: {
+      tradingPool: prevPool,
+      availableBalance: prevAvail,
+      poolTarget: prevTarget,
+    },
+    action: "TRADE_CLOSE",
+    amount: pnl,
+    tradeMeta: { tradeId: target.id, symbol: "XAUUSD", side: target.side },
+  });
+
+  setOpenPositions((prev) => prev.filter((x) => x.id !== posId));
+  setEditingTpSlId((cur) => (cur === posId ? null : cur));
+  setUser((prev: any) =>
+    prev
+      ? {
+          ...prev,
+          trading_pool: engineOut.state.tradingPool,
+          withdrawable_balance: engineOut.state.availableBalance,
+          pool_target: engineOut.state.poolTarget,
+        }
+      : prev
+  );
+  setTradeHistory((prev) => [
+    {
+      id: `${target.id}-${Date.now()}`,
+      side: target.side,
+      entryPrice: target.entryPrice,
+      exitPrice: Number(closeP.toFixed(2)),
+      margin: target.margin,
+      leverage: target.leverage,
+      sizeOz: lotForClose,
+      pnl,
+      roe,
+      reason: reasonText,
+      closedAt: new Date().toTimeString().slice(0, 8),
+    },
+    ...prev,
+  ]);
+};
+
+const handleClosePosition = (posId: string) => {
   const target = openPositions.find((x) => x.id === posId);
   if (!target) return;
   const liveP = Number(goldData.price || 0);
@@ -2267,11 +2425,6 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                       </div>
                       <p className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-2">
                         <span>Real-Time Spot Feed</span>
-                        <span className="text-white/20">•</span>
-                        <span>Spread <strong className="text-slate-200 font-mono">{spread.toFixed(2)}</strong></span>
-                        {goldData.phase && goldData.phase !== "live" && (
-                          <span className="text-[#F5A623] font-semibold">• {goldData.phase.replace("_", " ")}</span>
-                        )}
                       </p>
                     </div>
                   </div>
@@ -2327,7 +2480,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                         <span className={`text-base font-black tracking-tight transition-colors duration-200 ${isUp ? "text-emerald-400" : "text-rose-400"}`}>
                           {p.toFixed(2)} {isUp ? "↑" : "↓"}
                         </span>
-                        <span className="text-[10px] font-sans text-slate-400">Spread {spread.toFixed(2)}</span>
+
                       </div>
 
                       <div className="space-y-0.5">
@@ -2544,17 +2697,18 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                               </thead>
                               <tbody className="divide-y divide-white/[0.05]">
                                 {openPositions.map((pos) => {
-                      const lotVal = Math.max(0.01, Number((pos as any).lotSize ?? pos.sizeOz ?? forexLot ?? 0.01));
+                          const lotVal = Math.max(0.01, Number((pos as any).lotSize ?? pos.sizeOz ?? forexLot ?? 0.01));
                       const liveChartPrice = Number(goldData.price || 0);
                       const fallbackMark = pos.side === "BUY" ? bestBid : bestAsk;
                       const markP = liveChartPrice > 0
-                        ? Number((pos.side === "BUY" ? liveChartPrice - 0.03 : liveChartPrice + 0.03).toFixed(2))
+                        ? Number((pos.side === "BUY" ? liveChartPrice - 0.25 : liveChartPrice + 0.25).toFixed(2))
                         : fallbackMark;
                       const diff = pos.side === "BUY" ? markP - pos.entryPrice : pos.entryPrice - markP;
                       const pnl = Number((diff * (lotVal / 0.01)).toFixed(2));
                       const roe = pos.margin > 0 ? Number(((pnl / pos.margin) * 100).toFixed(2)) : 0;
                       return (
-                        <tr key={pos.id}>
+                          <React.Fragment key={pos.id}>
+                            <tr key={pos.id}>
                           <td className="py-2">
                             <span className={`px-1.5 py-0.5 rounded font-sans font-bold text-[10px] ${pos.side === "BUY" ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"}`}>
                               {pos.side} {pos.leverage}x
@@ -2567,7 +2721,42 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                           <td className={`py-2 font-bold ${pnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                             {pnl >= 0 ? "+" : ""}${pnl.toFixed(2)} ({roe >= 0 ? "+" : ""}{roe}%)
                           </td>
-                          <td className="py-2 text-right">
+                          <td className="py-2 text-right whitespace-nowrap">
+                            {(Number((pos as any).tp) > 0 || Number((pos as any).sl) > 0) && (
+                              <span className="mr-2 inline-flex items-center gap-1.5 font-mono text-[10px] align-middle">
+                                {Number((pos as any).tp) > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 font-semibold">
+                                    TP {Number((pos as any).tp).toFixed(2)}
+                                  </span>
+                                )}
+                                {Number((pos as any).sl) > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-400/30 text-rose-300 font-semibold">
+                                    SL {Number((pos as any).sl).toFixed(2)}
+                                  </span>
+                                )}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                  setEditingTpSlId((prev) => {
+                                    const next = prev === pos.id ? null : pos.id;
+                                    if (next === pos.id) {
+                                      setTpSlDrafts((d) => ({
+                                        ...d,
+                                        [pos.id]: {
+                                          tp: (pos as any).tp !== undefined && (pos as any).tp !== null ? String((pos as any).tp) : "",
+                                          sl: (pos as any).sl !== undefined && (pos as any).sl !== null ? String((pos as any).sl) : "",
+                                        },
+                                      }));
+                                    }
+                                    return next;
+                                  });
+                                }}
+                              className="mr-1.5 px-2 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-amber-300 font-sans font-bold text-[10px] transition-colors cursor-pointer"
+                            >
+                              TP/SL
+                            </button>
                             <button
                               type="button"
                               onClick={() => handleClosePosition(pos.id)}
@@ -2577,7 +2766,31 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                             </button>
                           </td>
                         </tr>
-                      );
+                        {editingTpSlId === pos.id && (
+                          <tr key={`${pos.id}-tpsl-row`} className="bg-[#090E1A]/95">
+                            <td colSpan={7} className="px-3 py-2 font-sans">
+                              <div className="flex flex-wrap items-center justify-end gap-3 text-[11px]">
+                                <label className="flex items-center gap-1.5 text-emerald-300">
+                                  <span>Take profit</span>
+                                  <input type="text" inputMode="decimal" value={tpSlDrafts[pos.id]?.tp ?? ((pos as any).tp ?? "")} onChange={(e) => updatePositionTpSl(pos.id, "tp", e.target.value)} placeholder="3562.26" className="w-28 px-2 py-1 rounded bg-[#060911] border border-emerald-500/35 text-xs font-mono text-emerald-200 outline-none" />
+                                </label>
+                                <label className="flex items-center gap-1.5 text-rose-300">
+                                  <span>Stop loss</span>
+                                  <input type="text" inputMode="decimal" value={tpSlDrafts[pos.id]?.sl ?? ((pos as any).sl ?? "")} onChange={(e) => updatePositionTpSl(pos.id, "sl", e.target.value)} placeholder="3555.00" className="w-28 px-2 py-1 rounded bg-[#060911] border border-rose-500/35 text-xs font-mono text-rose-200 outline-none" />
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => applyPositionTpSl(pos.id)}
+                                  className="px-3 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 font-semibold cursor-pointer"
+                                >
+                                  Modify
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                          </React.Fragment>
+                        );
                     })}
                               </tbody>
                             </table>
@@ -2650,6 +2863,11 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                                     <span className={`px-1.5 py-0.5 rounded font-sans font-bold text-[10px] ${h.side === "BUY" ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"}`}>
                                       {h.side} {h.leverage}x
                                     </span>
+                                    {h.reason && (
+                                      <span className="ml-1.5 px-1.5 py-0.5 rounded font-sans font-semibold text-[9px] bg-white/[0.06] text-slate-300">
+                                        {h.reason}
+                                      </span>
+                                    )}
                                   </td>
                                   <td className="py-2 text-slate-300">${h.entryPrice.toFixed(2)}</td>
                                   <td className="py-2 text-white">${h.exitPrice.toFixed(2)}</td>
