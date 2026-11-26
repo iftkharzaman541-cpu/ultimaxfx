@@ -13,6 +13,40 @@ export default function AdminUsersView({
   notify: (type: "ok" | "err", msg: string) => void;
 }) {
   const [search, setSearch] = useState("");
+
+  const [resetPasswordDrafts, setResetPasswordDrafts] = useState<Record<number, string>>({});
+  const [resettingUserId, setResettingUserId] = useState<number | null>(null);
+  const handleResetPassword = async (targetUserId: number) => {
+    const nextPassword = String(resetPasswordDrafts[targetUserId] || "");
+    if (nextPassword.length < 6) {
+      notify?.("err", "New password must be at least 6 characters.");
+      return;
+    }
+    setResettingUserId(targetUserId);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: targetUserId,
+          action: "reset_password",
+          newPassword: nextPassword,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        notify?.("err", json?.error || "Failed to reset password.");
+      } else {
+        setResetPasswordDrafts((prev) => ({ ...prev, [targetUserId]: "" }));
+        notify?.("ok", json?.message || "Password reset successfully.");
+        await refresh?.();
+      }
+    } catch {
+      notify?.("err", "Network error while resetting password.");
+    } finally {
+      setResettingUserId(null);
+    }
+  };
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const handleEarlyUnlock = async (targetUserId: number, lockId?: number) => {
@@ -298,7 +332,7 @@ export default function AdminUsersView({
                     {u.is_blocked ? "Unblock" : "Block"}
                   </button>
                 </td>
-              </tr>
+              <td className="py-3.5 pr-3"><div className="flex items-center gap-2"><input type="password" placeholder="New Password" value={resetPasswordDrafts[u.id] ?? ""} onChange={(e) => setResetPasswordDrafts((prev) => ({ ...prev, [u.id]: e.target.value }))} className="px-2.5 py-1.5 rounded-lg bg-[#0B101B] border border-white/15 text-xs text-white w-36" /><button type="button" disabled={resettingUserId === u.id} onClick={() => handleResetPassword(u.id)} className="px-3 py-1.5 rounded-lg bg-[#F5A623] text-black text-xs font-bold cursor-pointer disabled:opacity-50">{resettingUserId === u.id ? "Resetting..." : "Reset Password"}</button></div></td></tr>
             ))
           )}
         </tbody>
@@ -464,7 +498,8 @@ export default function AdminUsersView({
                               </button>
                             )}
                           </td>
-                        </tr>
+                        <td></td>
+</tr>
                       ))}
                     </tbody>
                   </table>

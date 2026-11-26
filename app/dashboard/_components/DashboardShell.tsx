@@ -1491,7 +1491,32 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                           <p className="text-xs text-slate-400">Your current balance is $0.00 — deposit funds to view scheduled signals.</p>
                         </div>
                       </div>
-                    ) : liveSignalBroadcast.waitingMode && !liveSignalBroadcast.active ? (
+                    ) : liveSignalBroadcast.active && Number(liveSignalBroadcast.price) > 0 && hasFundedBalance ? (
+                  <div className="rounded-xl bg-gradient-to-r from-[#0B101B] via-[#0F172A] to-[#0B101B] border border-[#F5A623]/40 shadow-[0_0_20px_rgba(245,166,35,0.08)] px-3.5 py-2.5 flex flex-wrap items-center gap-2.5">
+                    <span
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold tracking-wider uppercase ${
+                        liveSignalBroadcast.side === "SELL"
+                          ? "bg-rose-500/20 text-rose-300 border border-rose-500/40"
+                          : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                      }`}
+                    >
+                      {liveSignalBroadcast.side}
+                    </span>
+                    <div className="px-2.5 py-1 rounded-lg bg-[#121827] border border-white/10 text-xs font-mono">
+                      <span className="text-slate-400 mr-1.5">Price</span>
+                      <span className="font-bold text-white">{Number(liveSignalBroadcast.price).toFixed(2)}</span>
+                    </div>
+                    <div className="flex items-center gap-2 rounded-lg bg-[#121827] border border-[#F5A623]/30 px-2.5 py-1 text-xs font-mono">
+                      <span className="text-slate-300">
+                        TP: <strong className="text-emerald-400 font-bold">{Number(liveSignalBroadcast.tp) > 0 ? Number(liveSignalBroadcast.tp).toFixed(2) : "-"}</strong>
+                      </span>
+                      <span className="text-white/20">|</span>
+                      <span className="text-slate-300">
+                        SL: <strong className="text-rose-400 font-bold">{Number(liveSignalBroadcast.sl) > 0 ? Number(liveSignalBroadcast.sl).toFixed(2) : "-"}</strong>
+                      </span>
+                    </div>
+                  </div>
+                ) : liveSignalBroadcast.waitingMode && !liveSignalBroadcast.active ? (
             <div className="flex flex-wrap items-center gap-2.5">
               <div className="px-4 py-2 rounded-xl bg-[#121827] border border-[#F5A623]/35 text-xs font-extrabold text-[#F5A623]">
                 Waiting
@@ -2678,6 +2703,45 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                       if (isStandardOrPrime && sigBalance < 50) return null;
                       return (
                     <div className="pt-3 border-t border-white/[0.07] space-y-2.5">
+{initialTab === "signals" && (Number(user?.trading_pool ?? 0) + Number(user?.withdrawable_balance ?? 0)) > 50 && (
+  <div className="rounded-xl bg-[#0B101B] border border-[#F5A623]/40 shadow-[0_0_16px_rgba(245,166,35,0.08)] p-2.5 space-y-2">
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-[10px] font-bold uppercase tracking-wider text-[#F5A623]"><span className="inline-flex items-center gap-2">
+  <span className="relative w-6 h-6 rounded-full bg-[#F5A623]/15 border border-[#F5A623]/40 flex items-center justify-center text-[#F5A623] shrink-0 overflow-visible shadow-[0_0_12px_rgba(245,166,35,0.22)]">
+    <span className="absolute inset-0 rounded-full border border-[#F5A623]/45 animate-ping opacity-60 pointer-events-none" />
+    <svg className="w-3.5 h-3.5 relative z-10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" className="animate-pulse" />
+      <path d="M8.5 8.5a5 5 0 0 0 0 7" className="animate-pulse [animation-delay:120ms]" />
+      <path d="M15.5 8.5a5 5 0 0 1 0 7" className="animate-pulse [animation-delay:120ms]" />
+      <path d="M5.7 5.7a9 9 0 0 0 0 12.6" className="animate-pulse [animation-delay:240ms]" />
+      <path d="M18.3 5.7a9 9 0 0 1 0 12.6" className="animate-pulse [animation-delay:240ms]" />
+    </svg>
+  </span>
+  <span>LIVE SIGNAL</span>
+</span></span>
+      <span className="px-2 py-0.5 rounded bg-[#121827] border border-white/10 text-[9px] font-mono text-slate-300">
+        {(Number(user?.trading_pool ?? 0) + Number(user?.withdrawable_balance ?? 0)) >= 1000 ? "PRIME ($1,000+)" : "STANDARD ($50+)"}
+      </span>
+    </div>
+    {liveSignalBroadcast.active && Number(liveSignalBroadcast.price) > 0 ? (
+      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+        <span className={`px-2 py-0.5 rounded font-extrabold uppercase text-[10px] ${liveSignalBroadcast.side === "SELL" ? "bg-rose-500/20 text-rose-300 border border-rose-500/40" : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"}`}>
+          {liveSignalBroadcast.side}
+        </span>
+        <span className="px-2 py-0.5 rounded bg-[#121827] border border-white/10 text-white font-bold">
+          {Number(liveSignalBroadcast.price).toFixed(2)}
+        </span>
+        <span className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#121827] border border-[#F5A623]/30">
+          <span className="text-emerald-400 font-bold">TP {Number(liveSignalBroadcast.tp) > 0 ? Number(liveSignalBroadcast.tp).toFixed(2) : "-"}</span>
+          <span className="text-white/20">|</span>
+          <span className="text-rose-400 font-bold">SL {Number(liveSignalBroadcast.sl) > 0 ? Number(liveSignalBroadcast.sl).toFixed(2) : "-"}</span>
+        </span>
+      </div>
+    ) : (
+      <p className="text-[11px] text-slate-400">Waiting for live signal broadcast...</p>
+    )}
+      </div>
+)}
                       <div className="grid grid-cols-3 gap-1.5 text-center">
                         <div className="rounded-lg bg-[#070A12] border border-white/[0.06] p-2">
                           <p className="text-[9px] text-slate-400">POOL</p>

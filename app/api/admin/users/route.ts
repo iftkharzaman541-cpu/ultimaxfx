@@ -1,3 +1,4 @@
+import bcrypt from "bcryptjs";
 import { requireAdmin } from "@/lib/adminAuth";
 import { NextRequest, NextResponse } from "next/server";
 import { getPool, ensureAdminSchema } from "../_db";
@@ -104,6 +105,29 @@ export async function POST(req: NextRequest) {
         ok: true,
         message: `Unlocked $${totalUnlocked.toFixed(2)} compounding balance to Trading Pool.`,
       });
+    }
+
+    if (body.action === "reset_password") {
+      const nextPassword = String(body.newPassword || "");
+      if (nextPassword.length < 6) {
+        return NextResponse.json(
+          { error: "New password must be at least 6 characters." },
+          { status: 400 }
+        );
+      }
+      const passwordHash = await bcrypt.hash(nextPassword, 10);
+      const updRes = await pool.query(
+        "UPDATE users SET password_hash = $1 WHERE id = $2 RETURNING id",
+        [passwordHash, Number(userId)]
+      );
+      if (!updRes.rowCount || updRes.rowCount === 0) {
+        return NextResponse.json({ error: "User not found." }, { status: 404 });
+      }
+      await pool.query(
+        "INSERT INTO ufx_user_logs (user_id, action_type, details, actor, created_at) VALUES ($1, $2, $3, 'Admin', NOW())",
+        [Number(userId), "Password Reset by Admin", "Admin reset user account password."]
+      ).catch(() => {});
+      return NextResponse.json({ ok: true, message: "Password updated successfully." });
     }
 
     const prevRes = await pool.query(
