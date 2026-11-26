@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState , useRef} from "react";
+import { runTradingPoolEngine } from "@/lib/tradingPoolEngine";
 import { useRouter } from "next/navigation";
 
 type TabId =
@@ -165,9 +166,63 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
     roe: number;
     reason?: string;
     closedAt: string;
+    tradingPoolAfter?: number;
+    availableBalanceAfter?: number;
   }>>([]);
 
   const tradeStorageKey = `ufx_signals_state_${String(user?.id || user?.email || "default")}`;
+  const applyClosedTradesToPoolAndHistory = (
+    closedItems: Array<{
+      id: string;
+      side: "BUY" | "SELL";
+      entryPrice: number;
+      exitPrice: number;
+      margin: number;
+      leverage: number;
+      pnl: number;
+      roe: number;
+      reason?: string;
+      closedAt: string;
+    }>
+  ) => {
+    if (!closedItems.length) return;
+    let runningPool = Number((user as any)?.trading_pool ?? 0);
+    let runningAvail = Number((user as any)?.withdrawable_balance ?? 0);
+    let runningTarget = Number((user as any)?.pool_target ?? runningPool);
+
+    const enriched = closedItems.map((item) => {
+      const res = runTradingPoolEngine({
+        current: {
+          tradingPool: runningPool,
+          availableBalance: runningAvail,
+          poolTarget: runningTarget,
+        },
+        action: "TRADE_CLOSE",
+        amount: Number(item.pnl || 0),
+        tradeMeta: { tradeId: item.id, symbol: "XAUUSD", side: item.side },
+      });
+      runningPool = res.state.tradingPool;
+      runningAvail = res.state.availableBalance;
+      runningTarget = res.state.poolTarget;
+      return {
+        ...item,
+        tradingPoolAfter: runningPool,
+        availableBalanceAfter: runningAvail,
+      };
+    });
+
+    setUser((prev: any) =>
+      prev
+        ? {
+            ...prev,
+            trading_pool: runningPool,
+            withdrawable_balance: runningAvail,
+            pool_target: runningTarget,
+          }
+        : prev
+    );
+    setTradeHistory((prev) => [...enriched, ...prev]);
+  };
   const hydratedRef = useRef<boolean>(false);
 
   // Restore saved Positions, Open Orders, History & Ticket prefs on mount / user load
@@ -304,8 +359,8 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
     if (toClose.length > 0) {
       setOpenPositions(stillOpen);
       setCompletedSignalCount((c) => Math.min(requiredSignalsCount, c + toClose.length));
-      setTradeHistory((prev) => [
-        ...toClose.map((pos) => {
+      applyClosedTradesToPoolAndHistory(
+        toClose.map((pos) => {
           const lotForPos = Math.max(0.01, Number((pos as any).lotSize || 0.01));
           const pnlUsd = computeForexPnlUsd(pos.side, Number(pos.entryPrice || curPrice), curPrice, lotForPos);
           const roePct = pos.margin > 0 ? Number(((pnlUsd / pos.margin) * 100).toFixed(2)) : perSignalProfitPct;
@@ -316,14 +371,14 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
             exitPrice: curPrice,
             margin: pos.margin,
             leverage: pos.leverage,
+        sizeOz: Number(Math.max(0.01, Number(forexLot || 0.01)).toFixed(2)),
             pnl: pnlUsd,
             roe: roePct,
-            reason: `Signal Auto-Close (${isPrimePlan ? "Prime 3x=1%" : "Standard 2x=1%"})`,
+            reason: `Signal Auto-Close (${isPrimePlan ? 'Prime 3x=1%' : 'Standard 2x=1%'})`,
             closedAt: new Date().toLocaleTimeString(),
           };
-        }),
-        ...prev,
-      ]);
+        })
+      );
       setTradeNotice({
         type: "ok",
         text: `Signal target (${perSignalProfitPct.toFixed(2)}%) hit — trade auto-closed & profit credited.`,
@@ -856,6 +911,17 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
     setDepositAmount(amount);
     setFundModal({ open: true, boostTier });
   };
+
+  const rawLocks = ((user as any)?.compoundingLocks || (user as any)?.ufx_compounding_locks || []);
+  const activeCompoundingBalance: number = Array.isArray(rawLocks)
+    ? rawLocks
+        .filter((l: any) => String(l?.status || "active").toLowerCase() === "active")
+        .reduce((sum: number, l: any) => sum + Number(l?.amount || 0), 0)
+    : Number((user as any)?.active_compounding_balance || 0);
+  const hasActiveCompounding: boolean = activeCompoundingBalance > 0;
+  const rawProfitEarnings: number = Number((user as any)?.profit_earnings || 0);
+  const effectiveProfitEarnings: number = activeTab === "earnings" && !hasActiveCompounding ? 0 : rawProfitEarnings;
+  const isEarningsTab = activeTab === "earnings";
 
   const navItems: Array<{ id: TabId; label: string; icon: string }> = [
     { id: "dashboard", label: "Dashboard", icon: "⊞" },
@@ -1756,7 +1822,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                     Profit Earnings
                   </p>
                   <p className="text-sm font-extrabold font-mono text-emerald-400 mt-1">
-                    ${Number(user?.profit_earnings || 0).toFixed(2)}
+                    ${Number(effectiveProfitEarnings || 0).toFixed(2)}
                   </p>
                 </div>
                 <div className="rounded-xl bg-[#0A0E17]/90 border border-white/[0.07] p-3">
@@ -1934,6 +2000,11 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
               : 0;
 
             const handlePlaceOrder = (side: "BUY" | "SELL") => {
+    const currentTotalAssets = Number((user as any)?.trading_pool ?? 0) + Number((user as any)?.withdrawable_balance ?? 0);
+      if (currentTotalAssets <= 0) {
+        notify("error", "Not enough balance. Please deposit to trade.");
+        return;
+      }
               if (!Number.isFinite(marginNum) || marginNum <= 0) {
                 setTradeNotice({ type: "err", text: "Enter a valid USDT margin amount." });
                 return;
@@ -1987,7 +2058,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                 entryPrice: fillPrice,
                 margin: Number(marginNum.toFixed(2)),
                 leverage,
-                sizeOz: Number(((marginNum * leverage) / fillPrice).toFixed(4)),
+                sizeOz: Number(Math.max(0.01, Number(forexLot || 0.01)).toFixed(2)),
                 tp: Number(tpPrice) > 0 ? Number(tpPrice) : undefined,
                 sl: Number(slPrice) > 0 ? Number(slPrice) : undefined,
                 openedAt: new Date().toTimeString().slice(0, 8),
@@ -2008,34 +2079,111 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
             };
 
             const handleClosePosition = (posId: string) => {
-              const target = openPositions.find((x) => x.id === posId);
-              if (!target) return;
-              const closeP = target.side === "BUY" ? bestBid : bestAsk;
-              const diff = target.side === "BUY" ? closeP - target.entryPrice : target.entryPrice - closeP;
-              const pnl = Number((diff * target.sizeOz).toFixed(2));
-              const roe = target.margin > 0 ? Number(((pnl / target.margin) * 100).toFixed(2)) : 0;
-              setOpenPositions((prev) => prev.filter((x) => x.id !== posId));
-              setTradeHistory((prev) => [
-                {
-                  id: target.id,
-                  side: target.side,
-                  entryPrice: target.entryPrice,
-                  exitPrice: Number(closeP.toFixed(2)),
-                  margin: target.margin,
-                  leverage: target.leverage,
-                  pnl,
-                  roe,
-                  reason: "Manual Close",
-                  closedAt: new Date().toTimeString().slice(0, 8),
-                },
-                ...prev,
-              ]);
-              setTradeNotice({
-                type: pnl >= 0 ? "ok" : "err",
-                text: `Closed ${target.side} XAU/USD · Realized PnL: ${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)}`,
-              });
-              setTimeout(() => setTradeNotice(null), 3500);
-            };
+  const target = openPositions.find((x) => x.id === posId);
+  if (!target) return;
+  const liveP = Number(goldData.price || 0);
+  const closeP = liveP > 0 ? liveP : (target.side === "BUY" ? bestBid : bestAsk);
+  const lotForClose = Math.max(0.01, Number((target as any).lotSize ?? target.sizeOz ?? 0.01));
+  const pnl = computeForexPnlUsd(target.side, Number(target.entryPrice || closeP), closeP, lotForClose);
+  const roe = target.margin > 0 ? Number(((pnl / target.margin) * 100).toFixed(2)) : 0;
+
+  const prevPool = Number((user as any)?.trading_pool ?? 0);
+  const prevAvail = Number((user as any)?.withdrawable_balance ?? 0);
+  const prevTarget = Number((user as any)?.pool_target ?? prevPool);
+
+  const engineOut = runTradingPoolEngine({
+    current: {
+      tradingPool: prevPool,
+      availableBalance: prevAvail,
+      poolTarget: prevTarget,
+    },
+    action: "TRADE_CLOSE",
+    amount: pnl,
+    tradeMeta: { tradeId: target.id, symbol: "XAUUSD", side: target.side },
+  });
+
+  setOpenPositions((prev) => prev.filter((x) => x.id !== posId));
+  setUser((prev: any) =>
+    prev
+      ? {
+          ...prev,
+          trading_pool: engineOut.state.tradingPool,
+          withdrawable_balance: engineOut.state.availableBalance,
+          pool_target: engineOut.state.poolTarget,
+        }
+      : prev
+  );
+  setTradeHistory((prev) => [
+    {
+      id: target.id,
+      side: target.side,
+      entryPrice: target.entryPrice,
+      exitPrice: Number(closeP.toFixed(2)),
+      margin: target.margin,
+      leverage: target.leverage,
+      pnl,
+      roe,
+      closedAt: new Date().toLocaleTimeString(),
+      tradingPoolAfter: engineOut.state.tradingPool,
+      availableBalanceAfter: engineOut.state.availableBalance,
+    },
+    ...prev,
+  ]);
+
+  void (async () => {
+  try {
+    const res = await fetch("/api/trades/close", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        userId: Number((user as any)?.id || 0),
+        email: String((user as any)?.email || ""),
+        symbol: "XAUUSD",
+        side: target.side,
+        entryPrice: Number((target.entryPrice ?? closeP).toFixed(2)),
+        lotSize: Number((target.sizeOz ?? forexLot ?? 0.01)),
+        realizedPnl: pnl,
+        exitPrice: Number(closeP.toFixed(2)),
+      }),
+    });
+    const data = await res.json();
+    if (res.ok && data?.ok && data?.balances) {
+      setUser((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              id: prev.id || data.userId,
+              trading_pool: Number(data.balances.trading_pool ?? prev.trading_pool ?? 0),
+              withdrawable_balance: Number(
+                data.balances.withdrawable_balance ??
+                  data.balances.available_balance ??
+                  prev.withdrawable_balance ??
+                  0
+              ),
+              pool_target: Number(data.balances.pool_target ?? prev.pool_target ?? 0),
+            }
+          : prev
+      );
+      setTradeHistory((prev) =>
+        prev.map((item) =>
+          item.id === target.id
+            ? {
+                ...item,
+                tradingPoolAfter: Number(data.balances.trading_pool ?? item.tradingPoolAfter ?? 0),
+                availableBalanceAfter: Number(
+                  data.balances.withdrawable_balance ??
+                    data.balances.available_balance ??
+                    item.availableBalanceAfter ??
+                    0
+                ),
+              }
+            : item
+        )
+      );
+    }
+  } catch {}
+})();
+};
 
             return (
               <div className="space-y-3.5">
@@ -2086,9 +2234,9 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                 </div>
 
                 {/* Main 3-Column Pro Trading Grid */}
-                <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-stretch">
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-start">
                   {/* Left: Institutional Order Book */}
-                  <div className="xl:col-span-3 rounded-2xl bg-[#0B0F19] border border-white/[0.08] p-3.5 flex flex-col justify-between text-xs font-mono">
+                  <div className="xl:col-span-3 rounded-2xl bg-[#0B0F19] border border-white/[0.08] p-3.5 flex flex-col justify-between gap-3 h-fit text-xs font-mono">
                     <div>
                       <div className="flex items-center justify-between pb-2.5 mb-2 border-b border-white/[0.07]">
                         <span className="font-sans font-bold text-white text-xs tracking-wide">Order Book</span>
@@ -2320,8 +2468,8 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                             No active positions. Place a <strong className="text-emerald-400">Buy / Long</strong> or <strong className="text-rose-400">Sell / Short</strong> order on the right.
                           </div>
                         ) : (
-                          <div className="overflow-x-auto">
-                            <table className="w-full text-left text-[11px] font-mono">
+                          <div className="max-h-[240px] overflow-y-auto pr-1">
+<table className="w-full text-left text-[11px] font-mono">
                               <thead>
                                 <tr className="text-slate-400 border-b border-white/[0.06] font-sans">
                                   <th className="py-1.5">Side</th>
@@ -2335,36 +2483,41 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                               </thead>
                               <tbody className="divide-y divide-white/[0.05]">
                                 {openPositions.map((pos) => {
-                                  const markP = pos.side === "BUY" ? bestBid : bestAsk;
-                                  const diff = pos.side === "BUY" ? markP - pos.entryPrice : pos.entryPrice - markP;
-                                  const pnl = Number((diff * pos.sizeOz).toFixed(2));
-                                  const roe = pos.margin > 0 ? Number(((pnl / pos.margin) * 100).toFixed(2)) : 0;
-                                  return (
-                                    <tr key={pos.id}>
-                                      <td className="py-2">
-                                        <span className={`px-1.5 py-0.5 rounded font-sans font-bold text-[10px] ${pos.side === "BUY" ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"}`}>
-                                          {pos.side} {pos.leverage}x
-                                        </span>
-                                      </td>
-                                      <td className="py-2 text-white">{pos.sizeOz.toFixed(3)} oz</td>
-                                      <td className="py-2 text-slate-300">${pos.entryPrice.toFixed(2)}</td>
-                                      <td className="py-2 text-white">${markP.toFixed(2)}</td>
-                                      <td className="py-2 text-slate-300">${pos.margin.toFixed(2)}</td>
-                                      <td className={`py-2 font-bold ${pnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                                        {pnl >= 0 ? "+" : ""}${pnl.toFixed(2)} ({roe >= 0 ? "+" : ""}{roe}%)
-                                      </td>
-                                      <td className="py-2 text-right">
-                                        <button
-                                          type="button"
-                                          onClick={() => handleClosePosition(pos.id)}
-                                          className="px-2.5 py-1 rounded bg-white/10 hover:bg-[#F5A623] text-white hover:text-[#07090F] font-sans font-bold text-[10px] transition-colors cursor-pointer"
-                                        >
-                                          Close
-                                        </button>
-                                      </td>
-                                    </tr>
-                                  );
-                                })}
+                      const lotVal = Math.max(0.01, Number((pos as any).lotSize ?? pos.sizeOz ?? forexLot ?? 0.01));
+                      const liveChartPrice = Number(goldData.price || 0);
+                      const fallbackMark = pos.side === "BUY" ? bestBid : bestAsk;
+                      const markP = liveChartPrice > 0
+                        ? Number((pos.side === "BUY" ? liveChartPrice - 0.03 : liveChartPrice + 0.03).toFixed(2))
+                        : fallbackMark;
+                      const diff = pos.side === "BUY" ? markP - pos.entryPrice : pos.entryPrice - markP;
+                      const pnl = Number((diff * (lotVal / 0.01)).toFixed(2));
+                      const roe = pos.margin > 0 ? Number(((pnl / pos.margin) * 100).toFixed(2)) : 0;
+                      return (
+                        <tr key={pos.id}>
+                          <td className="py-2">
+                            <span className={`px-1.5 py-0.5 rounded font-sans font-bold text-[10px] ${pos.side === "BUY" ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"}`}>
+                              {pos.side} {pos.leverage}x
+                            </span>
+                          </td>
+                          <td className="py-2 text-white">{lotVal.toFixed(2)}</td>
+                          <td className="py-2 text-slate-300">${pos.entryPrice.toFixed(2)}</td>
+                          <td className="py-2 text-white">${markP.toFixed(2)}</td>
+                          <td className="py-2 text-slate-300">${pos.margin.toFixed(2)}</td>
+                          <td className={`py-2 font-bold ${pnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                            {pnl >= 0 ? "+" : ""}${pnl.toFixed(2)} ({roe >= 0 ? "+" : ""}{roe}%)
+                          </td>
+                          <td className="py-2 text-right">
+                            <button
+                              type="button"
+                              onClick={() => handleClosePosition(pos.id)}
+                              className="px-2.5 py-1 rounded bg-white/10 hover:bg-[#F5A623] text-white hover:text-[#07090F] font-sans font-bold text-[10px] transition-colors cursor-pointer"
+                            >
+                              Close
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                               </tbody>
                             </table>
                           </div>
@@ -2425,6 +2578,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                                 <th className="py-1.5">Entry</th>
                                 <th className="py-1.5">Close</th>
                                 <th className="py-1.5">Realized PnL</th>
+                      <th className="py-1.5">Balance</th>
                                 <th className="py-1.5 text-right">Time</th>
                               </tr>
                             </thead>
@@ -2441,7 +2595,10 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                                   <td className={`py-2 font-bold ${h.pnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                                     {h.pnl >= 0 ? "+" : ""}${h.pnl.toFixed(2)} ({h.roe >= 0 ? "+" : ""}{h.roe}%)
                                   </td>
-                                  <td className="py-2 text-right text-slate-400">{h.closedAt}</td>
+                                  <td className="py-2 font-semibold text-[#F5A623]">
+                        ${(Number((h as any).tradingPoolAfter ?? (user as any)?.trading_pool ?? 0) + Number((h as any).availableBalanceAfter ?? (user as any)?.withdrawable_balance ?? 0)).toFixed(2)}
+                      </td>
+                      <td className="py-2 text-right text-slate-400">{h.closedAt}</td>
                                 </tr>
                               ))}
                             </tbody>
@@ -2500,7 +2657,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                                 </div>
                                 <div className="rounded-lg bg-[#070A12] border border-white/[0.06] p-2">
                                   <p className="text-[9px] text-slate-400">PROFIT</p>
-                                  <p className="text-[11px] font-mono font-extrabold text-emerald-400 mt-0.5">${user.profit_earnings.toFixed(0)}</p>
+                                  <p className="text-[11px] font-mono font-extrabold text-emerald-400 mt-0.5">${Number((user as any)?.withdrawable_balance ?? effectiveProfitEarnings ?? 0).toFixed(2)}</p>
                                 </div>
                               </div>
                               <button
@@ -3522,7 +3679,7 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
                             Cumulative: ${activePoint.cumulative.toFixed(2)}
                           </p>
                           <p className="text-slate-300">
-                            Earned: ${activePoint.earned.toFixed(2)}
+                            Earned: ${(activeTab === "earnings" && !hasActiveCompounding ? 0 : activePoint.earned).toFixed(2)}
                           </p>
                         </div>
                       )}
@@ -3539,7 +3696,7 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
                       </h3>
                     </div>
                     <span className="text-[11px] text-slate-400">
-                      {investmentRows.length} {investmentRows.length === 1 ? "plan" : "plans"}
+                      {(activeTab === "earnings" && !hasActiveCompounding ? [] : investmentRows).length} {investmentRows.length === 1 ? "plan" : "plans"}
                     </span>
                   </div>
 
@@ -3564,7 +3721,7 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
                             </td>
                           </tr>
                         ) : (
-                          investmentRows.map((row) => (
+                          (activeTab === "earnings" && !hasActiveCompounding ? [] : investmentRows).map((row) => (
                             <tr key={row.id} className="hover:bg-white/[0.02]">
                               <td className="py-3 pr-4 font-bold text-white">{row.plan}</td>
                               <td className="py-3 px-3 text-slate-200">${row.invested.toFixed(2)}</td>

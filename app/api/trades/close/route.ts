@@ -1,0 +1,162 @@
+import { NextRequest, NextResponse } from "next/server";
+import { Pool } from "pg";
+import { runTradingPoolEngine } from "@/lib/tradingPoolEngine";
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+
+export async function POST(req: NextRequest) {
+  const client = await pool.connect();
+  try {
+    const body = await req.json();
+    const tradeId = Number(body?.tradeId || 0);
+    let userId = Number(body?.userId || 0);
+    const realizedPnl = Number(body?.realizedPnl);
+    const exitPrice = Number(body?.exitPrice || 0);
+    const entryPrice = Number(body?.entryPrice || exitPrice || 0);
+    const lotSize = Number(body?.lotSize || 0.01);
+
+    if (!Number.isFinite(realizedPnl)) {
+      return NextResponse.json(
+        { ok: false, error: "Invalid realizedPnl" },
+        { status: 400 }
+      );
+    }
+
+    await client.query(`CREATE TABLE IF NOT EXISTS trades (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, symbol VARCHAR(32) DEFAULT 'XAUUSD', side VARCHAR(16) DEFAULT 'BUY', lot_size NUMERIC(12,4) DEFAULT 0.01, entry_price NUMERIC(14,4) DEFAULT 0, exit_price NUMERIC(14,4) DEFAULT 0, status VARCHAR(24) DEFAULT 'CLOSED', pnl NUMERIC(14,4) DEFAULT 0, trading_pool_after NUMERIC(14,4) DEFAULT 0, available_balance_after NUMERIC(14,4) DEFAULT 0, pool_target_after NUMERIC(14,4) DEFAULT 0, ticket_code VARCHAR(64), created_at TIMESTAMP DEFAULT NOW(), closed_at TIMESTAMP DEFAULT NOW())`).catch(() => {});
+    await client.query(`ALTER TABLE trades ADD COLUMN IF NOT EXISTS ticket_code VARCHAR(64)`).catch(() => {});
+    await client.query("BEGIN");
+
+    if (!userId) {
+      const emailHint = String(body?.email || "").trim();
+      if (emailHint) {
+        const byEmail = await client.query(
+          `SELECT id FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1`,
+          [emailHint]
+        );
+        if ((byEmail.rowCount ?? 0) > 0) {
+          userId = Number(byEmail.rows[0].id);
+        }
+      }
+    }
+
+    if (!userId) {
+      const firstU = await client.query(`SELECT id FROM users ORDER BY id ASC LIMIT 1`);
+      if ((firstU.rowCount ?? 0) > 0) {
+        userId = Number(firstU.rows[0].id);
+      }
+    }
+
+    if (!userId) {
+      await client.query("ROLLBACK");
+      return NextResponse.json({ ok: false, error: "User not found" }, { status: 404 });
+    }
+
+    let symbol = String(body?.symbol || "XAUUSD");
+    let side = String(body?.side || "BUY");
+
+    const uRes = await client.query(
+      `SELECT COALESCE(trading_pool, 0)::float AS trading_pool,
+              COALESCE(withdrawable_balance, 0)::float AS withdrawable_balance,
+              COALESCE(pool_target, 0)::float AS pool_target
+       FROM users WHERE id = $1 FOR UPDATE`,
+      [userId]
+    );
+    const curPool = Number(uRes.rows[0]?.trading_pool ?? 0);
+    const curAvail = Number(uRes.rows[0]?.withdrawable_balance ?? 0);
+    const curTarget = Number(uRes.rows[0]?.pool_target ?? 0);
+    const nextPool = body?.tradingPool !== undefined ? Number(body.tradingPool) : curPool;
+    const nextAvail =
+      body?.availableBalance !== undefined
+        ? Number(body.availableBalance)
+        : Math.round((curAvail + realizedPnl) * 100) / 100;
+    const nextTarget = body?.poolTarget !== undefined ? Number(body.poolTarget) : curTarget;
+    const result: any = {
+      realizedPnl,
+      state: {
+        tradingPool: Number.isFinite(nextPool) ? nextPool : curPool,
+        availableBalance: Number.isFinite(nextAvail) ? nextAvail : curAvail,
+        poolTarget: Number.isFinite(nextTarget) ? nextTarget : curTarget,
+        tier: (Number.isFinite(nextPool) ? nextPool : curPool) + (Number.isFinite(nextAvail) ? nextAvail : curAvail) >= 1000 ? "Prime" : "Standard",
+      },
+    };
+
+
+    const ticketCode = `UFX-TKT-${Date.now().toString(36).toUpperCase()}-${userId}-${Math.floor(100 + Math.random() * 900)}`;
+    let updatedCount = 0;
+    if (tradeId > 0) {
+      const updRes = await client.query(
+        `UPDATE trades
+         SET status = 'CLOSED',
+             ticket_code = COALESCE(NULLIF(ticket_code, ''), $10),
+             lot_size = CASE WHEN $1 > 0 THEN $1 ELSE lot_size END,
+             entry_price = CASE WHEN $2 > 0 THEN $2 ELSE entry_price END,
+             exit_price = CASE WHEN $3 > 0 THEN $3 ELSE exit_price END,
+             pnl = $4,
+             trading_pool_after = $5,
+             available_balance_after = $6,
+             pool_target_after = $7,
+             closed_at = NOW()
+         WHERE id = $8 AND user_id = $9`,
+        [
+          lotSize,
+          entryPrice,
+          exitPrice,
+          realizedPnl,
+          result.state.tradingPool,
+          result.state.availableBalance,
+          result.state.poolTarget,
+          tradeId,
+          userId,
+          ticketCode,
+        ]
+      );
+      updatedCount = updRes.rowCount ?? 0;
+    }
+    if (updatedCount === 0) {
+      await client.query(
+        `INSERT INTO trades
+           (user_id, symbol, side, lot_size, entry_price, exit_price, status, pnl, trading_pool_after, available_balance_after, pool_target_after, ticket_code, created_at, closed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'CLOSED', $7, $8, $9, $10, $11, NOW(), NOW())`,
+        [
+          userId,
+          symbol,
+          side,
+          lotSize > 0 ? lotSize : 0.01,
+          entryPrice,
+          exitPrice,
+          realizedPnl,
+          result.state.tradingPool,
+          result.state.availableBalance,
+          result.state.poolTarget,
+          ticketCode,
+        ]
+      );
+    }
+
+    await client.query("COMMIT");
+
+    const totalAssets =
+      Math.round((result.state.tradingPool + result.state.availableBalance) * 100) / 100;
+
+    return NextResponse.json({
+      ok: true,
+      userId,
+      tier: result.tier,
+      balances: {
+        trading_pool: result.state.tradingPool,
+        available_balance: result.state.availableBalance,
+        withdrawable_balance: result.state.availableBalance,
+        pool_target: result.state.poolTarget,
+        total_assets: totalAssets,
+      },
+    });
+  } catch (err: any) {
+    await client.query("ROLLBACK");
+    return NextResponse.json(
+      { ok: false, error: err?.message || "Trade close failed" },
+      { status: 500 }
+    );
+  } finally {
+    client.release();
+  }
+}

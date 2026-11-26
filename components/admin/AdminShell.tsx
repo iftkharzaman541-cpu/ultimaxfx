@@ -117,6 +117,8 @@ export default function AdminShell({
         users: json.users || [],
         transactions: json.transactions || [],
         userLogs: json.userLogs || [],
+        trades: json.trades || [],
+        signalBoosts: json.signalBoosts || [],
       } as any;
       setData(payload);
       setIsAdminAuthed(true);

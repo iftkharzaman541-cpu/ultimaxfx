@@ -172,7 +172,16 @@ export async function GET(req: NextRequest) {
       signalBoosts = [];
     }
 
+    const tradesRes = await pool.query(`SELECT * FROM trades ORDER BY id DESC LIMIT 300`).catch((e) => { console.error('[overview trades]', e.message); return { rows: [] }; });
+    const formattedTrades = (tradesRes.rows || []).map((t: any) => ({
+      ...t,
+      user_id: Number(t.user_id),
+      ticket_code: t.ticket_code || `UFX-TKT-${String(t.id).padStart(6, '0')}`,
+      available_balance_after: Number(t.available_balance_after ?? t.withdrawable_balance_after ?? 0),
+      trading_pool_after: Number(t.trading_pool_after ?? 0),
+    }));
     return NextResponse.json({
+      trades: formattedTrades,
       signalBoosts,
       stats: {
         totalUsers,

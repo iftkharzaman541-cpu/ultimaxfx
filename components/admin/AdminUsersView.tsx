@@ -76,6 +76,7 @@ export default function AdminUsersView({
   };
   const [editing, setEditing] = useState<AdminUser | null>(null);
   const [viewing, setViewing] = useState<any | null>(null);
+  const [historyUser, setHistoryUser] = useState<any>(null);
   const [adminWalletInput, setAdminWalletInput] = useState("");
   const [adminWalletLabelInput, setAdminWalletLabelInput] = useState("");
   const [poolVal, setPoolVal] = useState("0");
@@ -91,10 +92,14 @@ export default function AdminUsersView({
       String(u.referral_code || "").toLowerCase().includes(q)
   );
 
+  const getUserTotalAssets = (u: any) =>
+    Math.round((Number(u?.trading_pool ?? 0) + Number(u?.withdrawable_balance ?? 0)) * 100) / 100;
+
   const openView = (u: any) => {
     setViewing(u);
     setAdminWalletInput(String(u.withdrawal_wallet || ""));
     setAdminWalletLabelInput(String(u.withdrawal_wallet_label || ""));
+    // Total Assets available via getUserTotalAssets(u)
   };
 
   const openEdit = (u: AdminUser) => {
@@ -202,6 +207,7 @@ export default function AdminUsersView({
     }
   };
 
+  const getRowTotalAssets = (u: any) => (Number(u?.trading_pool ?? 0) + Number(u?.withdrawable_balance ?? 0)).toFixed(2);
   const activeViewedUser = viewing
     ? data.users.find((u: any) => u.id === viewing.id) || viewing
     : null;
@@ -236,7 +242,7 @@ export default function AdminUsersView({
           <h2 className="text-base font-extrabold text-white">Users Data</h2>
           <p className="text-xs text-slate-400">View full user profile, wallet history with date/time, and manage user wallets.</p>
         </div>
-        <input
+        <input autoComplete="off"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search username, email, code..."
@@ -251,6 +257,7 @@ export default function AdminUsersView({
             <th className="py-3 pr-3">User</th>
             <th className="py-3 pr-3">Trading Pool</th>
             <th className="py-3 pr-3">Withdrawable</th>
+            <th className="py-3 pr-3">Total Assets</th>
             <th className="py-3 pr-3">Wallet Status</th>
             <th className="py-3 pr-3">Status</th>
             <th className="py-3 text-right">Actions</th>
@@ -312,6 +319,7 @@ export default function AdminUsersView({
                   </span>
                 </td>
                 <td className="py-3.5 text-right space-x-2 whitespace-nowrap">
+                  <button type="button" onClick={() => setHistoryUser(u)} className="px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 font-bold text-[11px] cursor-pointer">Trading History</button>
                   <button
                     onClick={() => openView(u)}
                     className="px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-300 font-bold text-[11px] cursor-pointer"
@@ -332,11 +340,117 @@ export default function AdminUsersView({
                     {u.is_blocked ? "Unblock" : "Block"}
                   </button>
                 </td>
-              <td className="py-3.5 pr-3"><div className="flex items-center gap-2"><input type="password" placeholder="New Password" value={resetPasswordDrafts[u.id] ?? ""} onChange={(e) => setResetPasswordDrafts((prev) => ({ ...prev, [u.id]: e.target.value }))} className="px-2.5 py-1.5 rounded-lg bg-[#0B101B] border border-white/15 text-xs text-white w-36" /><button type="button" disabled={resettingUserId === u.id} onClick={() => handleResetPassword(u.id)} className="px-3 py-1.5 rounded-lg bg-[#F5A623] text-black text-xs font-bold cursor-pointer disabled:opacity-50">{resettingUserId === u.id ? "Resetting..." : "Reset Password"}</button></div></td></tr>
+              <td className="py-3.5 pr-3"><div className="flex items-center gap-2"><input type="password" autoComplete="new-password" name={`admin-reset-${u.id}`} placeholder="New Password" value={resetPasswordDrafts[u.id] ?? ""} onChange={(e) => setResetPasswordDrafts((prev) => ({ ...prev, [u.id]: e.target.value }))} className="px-2.5 py-1.5 rounded-lg bg-[#0B101B] border border-white/15 text-xs text-white w-36" /><button type="button" disabled={resettingUserId === u.id} onClick={() => handleResetPassword(u.id)} className="px-3 py-1.5 rounded-lg bg-[#F5A623] text-black text-xs font-bold cursor-pointer disabled:opacity-50">{resettingUserId === u.id ? "Resetting..." : "Reset Password"}</button></div></td></tr>
             ))
           )}
         </tbody>
       </table>
+
+      
+      {historyUser && (() => {
+        const uid = Number(historyUser.id);
+        const uTrades = ((data as any).trades || []).filter((t: any) => Number(t.user_id) === uid);
+        const curAssets = Number(historyUser.trading_pool ?? 0) + Number(historyUser.withdrawable_balance ?? 0);
+        return (
+          <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setHistoryUser(null)}>
+            <div className="rounded-2xl bg-[#0D121E] border border-emerald-400/40 max-w-5xl w-full max-h-[88vh] overflow-y-auto p-6 space-y-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-3">
+                <div>
+                  <h3 className="text-base font-extrabold text-white">
+                    Trading History — #{historyUser.id} ({historyUser.username})
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Trading Pool: ${Number(historyUser.trading_pool ?? 0).toFixed(2)} • Available: ${Number(historyUser.withdrawable_balance ?? 0).toFixed(2)} • <span className="text-[#F5A623] font-bold">Total Assets: ${curAssets.toFixed(2)}</span>
+                  </p>
+                </div>
+                <button type="button" onClick={() => setHistoryUser(null)} className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 text-xs">✕</button>
+              </div>
+              {uTrades.length === 0 ? (
+                <p className="text-sm text-slate-400 py-4">No trades found for this user.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-white/10 text-slate-400">
+                        <th className="py-2 pr-3">Ticket</th>
+                        <th className="py-2 pr-3">Side</th>
+                        <th className="py-2 pr-3">Pair</th>
+                        <th className="py-2 pr-3">Lot Size</th>
+                        <th className="py-2 pr-3">Entry</th>
+                        <th className="py-2 pr-3">Close</th>
+                        <th className="py-2 pr-3">Profit / Loss</th>
+                        <th className="py-2 pr-3">Balance (Assets)</th>
+                        <th className="py-2 text-right">Time</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/5">
+                      {uTrades.map((tr: any, i: number) => {
+                        const pnlVal = Number(tr.pnl ?? 0);
+                        const balAfter =
+                          Number(tr.trading_pool_after ?? tr.tradingPoolAfter ?? historyUser.trading_pool ?? 0) +
+                          Number(tr.available_balance_after ?? tr.availableBalanceAfter ?? historyUser.withdrawable_balance ?? 0);
+                        const ticketId = tr.ticket_code || tr.ticket || `UFX-TKT-${String(tr.id ?? i + 1).padStart(6, "0")}`;
+                        return (
+                          <tr key={tr.id ?? i}>
+                            <td className="py-2 pr-3 font-mono font-bold text-[#F5A623]">#{ticketId}</td>
+                            <td className="py-2 pr-3 font-bold text-white">{tr.side || "BUY"}</td>
+                            <td className="py-2 pr-3 text-slate-300">{tr.symbol || "XAUUSD"}</td>
+                            <td className="py-2 pr-3 text-slate-300">{Number(tr.lot_size ?? tr.lotSize ?? 0.01).toFixed(2)}</td>
+                            <td className="py-2 pr-3 text-slate-300">${Number(tr.entry_price ?? tr.entryPrice ?? 0).toFixed(2)}</td>
+                            <td className="py-2 pr-3 text-slate-300">${Number(tr.exit_price ?? tr.exitPrice ?? 0).toFixed(2)}</td>
+                            <td className={`py-2 pr-3 font-bold ${pnlVal >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                              {pnlVal >= 0 ? "+" : ""}${pnlVal.toFixed(2)}
+                            </td>
+                            <td className="py-2 pr-3 font-bold text-white">${balAfter.toFixed(2)}</td>
+                            <td className="py-2 text-right text-slate-400">{formatDateTime(tr.closed_at || tr.created_at)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {activeViewedUser && (() => {
+        const userTrades = ((data as any).trades || []).filter(
+          (tr: any) => Number(tr.user_id) === Number(activeViewedUser.id)
+        );
+        return (
+          <div className="fixed inset-0 z-40 pointer-events-none flex items-end justify-end p-6">
+            <div className="pointer-events-auto rounded-xl bg-[#0B101B] border border-white/15 p-4 max-w-md w-full max-h-60 overflow-y-auto shadow-xl">
+              <div className="flex items-center justify-between border-b border-white/10 pb-2 mb-2">
+                <span className="text-xs font-bold text-[#F5A623] uppercase">
+                  Trading History (#{activeViewedUser.id}) — Total Assets: ${(Number(activeViewedUser.trading_pool ?? 0) + Number(activeViewedUser.withdrawable_balance ?? 0)).toFixed(2)}
+                </span>
+                <span className="text-[11px] text-slate-400">{userTrades.length} trades</span>
+              </div>
+              {userTrades.length === 0 ? (
+                <p className="text-xs text-slate-400">No closed/open trades recorded for this user.</p>
+              ) : (
+                <div className="space-y-1.5 text-xs">
+                  {userTrades.slice(0, 15).map((tr: any, idx: number) => {
+                    const totAfter = Number(tr.trading_pool_after ?? tr.tradingPoolAfter ?? activeViewedUser.trading_pool ?? 0) +
+                      Number(tr.available_balance_after ?? tr.availableBalanceAfter ?? activeViewedUser.withdrawable_balance ?? 0);
+                    return (
+                      <div key={tr.id ?? idx} className="flex items-center justify-between border-b border-white/5 pb-1">
+                        <span className="text-slate-200 font-semibold">{tr.symbol || "XAUUSD"} {tr.side || ""}</span>
+                        <span className={Number(tr.pnl ?? 0) >= 0 ? "text-emerald-400" : "text-rose-400"}>
+                          {Number(tr.pnl ?? 0) >= 0 ? "+" : ""}${Number(tr.pnl ?? 0).toFixed(2)}
+                        </span>
+                        <span className="text-[#F5A623] font-semibold">Assets: ${totAfter.toFixed(2)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {activeViewedUser && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setViewing(null)}>
@@ -522,13 +636,13 @@ export default function AdminUsersView({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                <input
+                <input autoComplete="off"
                   value={adminWalletLabelInput}
                   onChange={(e) => setAdminWalletLabelInput(e.target.value)}
                   placeholder="Wallet Label (e.g. Binance)"
                   className="px-3.5 py-2.5 rounded-xl bg-[#0D121E] border border-white/15 text-white"
                 />
-                <input
+                <input autoComplete="off"
                   value={adminWalletInput}
                   onChange={(e) => setAdminWalletInput(e.target.value)}
                   placeholder="New BEP20 Address (0x...)"
@@ -597,7 +711,7 @@ export default function AdminUsersView({
             <div className="space-y-3 text-xs">
               <div>
                 <label className="block text-slate-400 mb-1">Trading Pool ($)</label>
-                <input
+                <input autoComplete="off"
                   type="number"
                   step="0.01"
                   value={poolVal}
@@ -607,7 +721,7 @@ export default function AdminUsersView({
               </div>
               <div>
                 <label className="block text-slate-400 mb-1">Withdrawable ($)</label>
-                <input
+                <input autoComplete="off"
                   type="number"
                   step="0.01"
                   value={wdVal}
@@ -617,7 +731,7 @@ export default function AdminUsersView({
               </div>
               <div>
                 <label className="block text-slate-400 mb-1">Bonuses ($)</label>
-                <input
+                <input autoComplete="off"
                   type="number"
                   step="0.01"
                   value={bonusVal}

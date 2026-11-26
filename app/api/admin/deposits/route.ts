@@ -73,6 +73,7 @@ export async function POST(req: NextRequest) {
       UPDATE users
       SET
         trading_pool = COALESCE(trading_pool, 0) + $2,
+        pool_target = GREATEST(COALESCE(pool_target, 0), COALESCE(trading_pool, 0) + $2),
         total_deposited = COALESCE(total_deposited, 0) + $2
       WHERE id = $1
       RETURNING id, referred_by, username
