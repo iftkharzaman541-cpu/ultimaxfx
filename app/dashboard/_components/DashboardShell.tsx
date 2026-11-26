@@ -688,6 +688,8 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   const [chatMinimized, setChatMinimized] = useState(false);
 
   const [emailCodeSent, setEmailCodeSent] = useState(false);
+  const [pinCodeSent, setPinCodeSent] = useState(false);
+  const [pinOtp, setPinOtp] = useState("");
   const [emailOtp, setEmailOtp] = useState("");
   const [kycDocType, setKycDocType] = useState("Passport");
   const [kycDocNumber, setKycDocNumber] = useState("");
@@ -4607,10 +4609,29 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
                         {!emailCodeSent ? (
                           <button
                             type="button"
-                            onClick={() => { setEmailCodeSent(true); notify("success", "6-digit verification code sent to your email."); }}
-                            className="ufx-gold-btn w-full sm:w-auto px-6 py-3 rounded-xl text-xs md:text-sm hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 cursor-pointer"
+                            onClick={async () => {
+                              try {
+                                const res = await fetch("/api/dashboard/action", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    action: "send_settings_otp",
+                                    userId: (user as any)?.id,
+                                    payload: { purpose: "verify_email" },
+                                  }),
+                                });
+                                const data = await res.json();
+                                if (!res.ok || !data?.ok) return notify("error", data?.error || "Failed to send verification code.");
+                                setEmailCodeSent(true);
+                                notify("success", data.message || "6-digit verification code sent to your Gmail.");
+                              } catch {
+                                notify("error", "Network error while sending verification code.");
+                              }
+                            }}
+                            className="ufx-gold-btn w-full sm:w-auto px-6 py-3 rounded-xl text-xs md:text-sm inline-flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 cursor-pointer"
                           >
-                            Send Code →
+                            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /></svg>
+                            <span>Send code</span>
                           </button>
                         ) : (
                           <div className="flex flex-wrap gap-2.5">
@@ -5404,10 +5425,36 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
                   {!pwCodeSent ? (
                     <button
                       type="button"
-                      onClick={() => { setPwCodeSent(true); notify("success", "6-digit password change code sent to your email."); }}
+                      onClick={async () => {
+                        if (!curPassword || !newPassword || newPassword.length < 6) {
+                          return notify("error", "Enter current password and a new password (min 6 chars) first.");
+                        }
+                        if (newPassword !== confirmPassword) {
+                          return notify("error", "New passwords do not match.");
+                        }
+                        try {
+                          const res = await fetch("/api/dashboard/action", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              action: "send_settings_otp",
+                              userId: (user as any)?.id,
+                              payload: { purpose: "change_password", currentPassword: curPassword, newPassword },
+                            }),
+                          });
+                          const data = await res.json();
+                          if (!res.ok || !data?.ok) {
+                            return notify("error", data?.error || "Failed to send verification code.");
+                          }
+                          setPwCodeSent(true);
+                          notify("success", data.message || "6-digit verification code sent to your Gmail.");
+                        } catch {
+                          notify("error", "Network error while sending verification code.");
+                        }
+                      }}
                       className="ufx-gold-btn px-4 py-2.5 rounded-xl text-xs inline-flex items-center gap-2 cursor-pointer"
                     >
-                      <span>✉</span>
+                      <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /></svg>
                       <span>Send code</span>
                     </button>
                   ) : (
@@ -5446,10 +5493,31 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
                   {!emailChangeCodeSent ? (
                     <button
                       type="button"
-                      onClick={() => { setEmailChangeCodeSent(true); notify("success", "6-digit authorization code sent to current email."); }}
+                      onClick={async () => {
+                        if (!newEmailInput.trim() || !newEmailInput.includes("@")) {
+                          return notify("error", "Enter a valid new email address first.");
+                        }
+                        try {
+                          const res = await fetch("/api/dashboard/action", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              action: "send_settings_otp",
+                              userId: (user as any)?.id,
+                              payload: { purpose: "change_email", newEmail: newEmailInput.trim() },
+                            }),
+                          });
+                          const data = await res.json();
+                          if (!res.ok || !data?.ok) return notify("error", data?.error || "Failed to send authorization code.");
+                          setEmailChangeCodeSent(true);
+                          notify("success", data.message || "6-digit authorization code sent to your current Gmail.");
+                        } catch {
+                          notify("error", "Network error while sending authorization code.");
+                        }
+                      }}
                       className="ufx-gold-btn px-4 py-2.5 rounded-xl text-xs inline-flex items-center gap-2 cursor-pointer"
                     >
-                      <span>✉</span>
+                      <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /></svg>
                       <span>Send code</span>
                     </button>
                   ) : (
@@ -5542,17 +5610,52 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
                       <input type="password" maxLength={6} value={confirmPin} onChange={(e) => setConfirmPin(e.target.value)} placeholder="••••••" className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 focus:border-[#F5A623] outline-none text-xs text-white" />
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (newPin !== confirmPin) return notify("error", "PIN and Confirm PIN do not match.");
-                      runAction("set_pin", { pin: newPin }, () => { setNewPin(""); setConfirmPin(""); });
-                    }}
-                    className="ufx-gold-btn px-4 py-2.5 rounded-xl text-xs inline-flex items-center gap-2 cursor-pointer"
-                  >
-                    <span>✉</span>
-                    <span>Send code to set PIN</span>
-                  </button>
+                  {!pinCodeSent ? (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!/^\d{4,6}$/.test(newPin.trim())) return notify("error", "Enter a 4–6 digit PIN first.");
+                        if (newPin !== confirmPin) return notify("error", "PIN and Confirm PIN do not match.");
+                        try {
+                          const res = await fetch("/api/dashboard/action", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              action: "send_settings_otp",
+                              userId: (user as any)?.id,
+                              payload: { purpose: "set_pin" },
+                            }),
+                          });
+                          const data = await res.json();
+                          if (!res.ok || !data?.ok) return notify("error", data?.error || "Failed to send PIN verification code.");
+                          setPinCodeSent(true);
+                          notify("success", data.message || "6-digit verification code sent to your Gmail.");
+                        } catch {
+                          notify("error", "Network error while sending PIN verification code.");
+                        }
+                      }}
+                      className="ufx-gold-btn px-4 py-2.5 rounded-xl text-xs inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /></svg>
+                      <span>Send code to set PIN</span>
+                    </button>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <input maxLength={6} value={pinOtp} onChange={(e) => setPinOtp(e.target.value)} placeholder="6-digit code" className="px-3.5 py-2 rounded-xl bg-[#090D16] border border-white/15 text-xs font-mono text-white w-36" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (newPin !== confirmPin) return notify("error", "PIN and Confirm PIN do not match.");
+                          runAction("set_pin", { pin: newPin, code: pinOtp }, () => {
+                            setNewPin(""); setConfirmPin(""); setPinOtp(""); setPinCodeSent(false);
+                          });
+                        }}
+                        className="ufx-gold-btn px-4 py-2 rounded-xl text-xs cursor-pointer"
+                      >
+                        Confirm PIN
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="ufx-card rounded-2xl p-5 md:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

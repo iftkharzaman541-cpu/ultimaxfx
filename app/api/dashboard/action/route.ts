@@ -50,6 +50,84 @@ export async function POST(req: NextRequest) {
     const userId = resolveSessionUserId(req, body?.userId);
     if (!userId) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
 
+    
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS ufx_settings_otps (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        purpose VARCHAR(60) NOT NULL,
+        target_email VARCHAR(255) NOT NULL,
+        code_hash VARCHAR(255) NOT NULL,
+        attempts INTEGER DEFAULT 0,
+        expires_at TIMESTAMP NOT NULL,
+        consumed_at TIMESTAMP NULL,
+        created_at TIMESTAMP DEFAULT NOW()
+      )
+    `);
+
+    const sendBrevoOtpEmail = async (toEmail: string, otpCode: string, purposeLabel: string) => {
+      const host = process.env.BREVO_SMTP_HOST || "smtp-relay.brevo.com";
+      const port = Number(process.env.BREVO_SMTP_PORT || 587);
+      const userSmtp = process.env.BREVO_SMTP_USER || "";
+      const passSmtp = process.env.BREVO_SMTP_PASS || "";
+      const fromEmail = process.env.BREVO_SENDER_EMAIL || "no-reply@ultimaxfx.com";
+      const fromName = process.env.BREVO_SENDER_NAME || "UltimaxFX Security";
+      if (!userSmtp || !passSmtp) {
+        throw new Error("Brevo SMTP credentials are missing in .env");
+      }
+      const nodemailer = (await import("nodemailer")).default;
+      const transporter = nodemailer.createTransport({
+        host,
+        port,
+        secure: port === 465,
+        auth: { user: userSmtp, pass: passSmtp },
+      });
+      await transporter.sendMail({
+        from: `"${fromName}" <${fromEmail}>`,
+        to: toEmail,
+        subject: `${otpCode} is your UltimaxFX verification code`,
+        text: `Your UltimaxFX verification code for ${purposeLabel} is ${otpCode}. It expires in 10 minutes. If you did not request this, ignore this email.`,
+        html: `<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;background:#0b101b;color:#f8fafc;border-radius:12px;border:1px solid rgba(255,255,255,0.1)">
+          <h2 style="margin:0 0 12px;color:#f5a623">UltimaxFX Security Code</h2>
+          <p style="margin:0 0 16px;color:#cbd5e1;font-size:14px">Use the 6-digit code below to confirm <strong>${purposeLabel}</strong> on your account:</p>
+          <div style="font-size:28px;font-weight:700;letter-spacing:6px;padding:14px 20px;background:#111827;border-radius:8px;text-align:center;color:#ffffff;margin-bottom:16px">${otpCode}</div>
+          <p style="margin:0;color:#94a3b8;font-size:12px">This code expires in 10 minutes. Never share this code with anyone.</p>
+        </div>`,
+      });
+    };
+
+    const verifyAndConsumeOtp = async (targetUserId: number, purpose: string, rawCode: string) => {
+      const code = String(rawCode || "").trim();
+      if (!/^\d{6}$/.test(code)) {
+        return { ok: false, error: "Enter a valid 6-digit verification code." };
+      }
+      const crypto = await import("crypto");
+      const hash = crypto.createHash("sha256").update(`${targetUserId}:${purpose}:${code}`).digest("hex");
+      const res = await pool.query(
+        `SELECT id, code_hash, attempts, expires_at, consumed_at
+         FROM ufx_settings_otps
+         WHERE user_id = $1 AND purpose = $2 AND consumed_at IS NULL
+         ORDER BY id DESC LIMIT 1`,
+        [targetUserId, purpose]
+      );
+      if (!res.rows.length) {
+        return { ok: false, error: "No active verification code found. Click Send code first." };
+      }
+      const row = res.rows[0];
+      if (new Date(row.expires_at).getTime() < Date.now()) {
+        return { ok: false, error: "Verification code expired. Please request a new code." };
+      }
+      if (Number(row.attempts || 0) >= 5) {
+        return { ok: false, error: "Too many invalid attempts. Please request a new code." };
+      }
+      if (row.code_hash !== hash) {
+        await pool.query("UPDATE ufx_settings_otps SET attempts = attempts + 1 WHERE id = $1", [row.id]);
+        return { ok: false, error: "Invalid verification code. Please check your Gmail and try again." };
+      }
+      await pool.query("UPDATE ufx_settings_otps SET consumed_at = NOW() WHERE id = $1", [row.id]);
+      return { ok: true };
+    };
+
     const uRes = await pool.query("SELECT * FROM users WHERE id = $1 LIMIT 1", [userId]);
     if (uRes.rows.length === 0) return NextResponse.json({ error: "User not found." }, { status: 404 });
     const user = uRes.rows[0];
@@ -248,8 +326,12 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "verify_email") {
-      if (String(payload?.code || "").trim().length !== 6) return NextResponse.json({ error: "Enter 6-digit code." }, { status: 400 });
+      const otpCheck = await verifyAndConsumeOtp(Number(userId), "verify_email", String(payload?.code || ""));
+      if (!otpCheck.ok) {
+        return NextResponse.json({ error: otpCheck.error || "Invalid verification code." }, { status: 400 });
+      }
       await pool.query("UPDATE users SET email_verified = TRUE WHERE id = $1", [userId]);
+      await logUserEvent(Number(userId), "Email Verified", "Verified registered email via 6-digit Gmail OTP");
       return NextResponse.json({ ok: true, message: "Email verified!" });
     }
 
@@ -314,6 +396,72 @@ export async function POST(req: NextRequest) {
     }
 
 
+    
+    if (action === "send_settings_otp") {
+      const purposeRaw = String(payload?.purpose || "change_password").trim();
+      const purpose = ["change_email", "verify_email", "set_pin", "toggle_2fa"].includes(purposeRaw)
+        ? purposeRaw
+        : "change_password";
+      const nextEmail = String(payload?.newEmail || "").trim().toLowerCase();
+      const recipientEmail = String(user.email || "").trim().toLowerCase();
+      if (purpose === "change_email" && (!nextEmail || !nextEmail.includes("@"))) {
+        return NextResponse.json({ error: "Enter a valid new email address first." }, { status: 400 });
+      }
+
+      if (!recipientEmail || !recipientEmail.includes("@")) {
+        return NextResponse.json({ error: "Valid Gmail address is required to send code." }, { status: 400 });
+      }
+      if (purpose === "change_password") {
+        const curPass = String(payload?.currentPassword || "");
+        const newPass = String(payload?.newPassword || "");
+        if (!curPass || !newPass || newPass.length < 6) {
+          return NextResponse.json({ error: "Enter current password and new password (min 6 chars) before requesting code." }, { status: 400 });
+        }
+        const bcrypt = await import("bcryptjs").catch(() => null);
+        if (bcrypt && user.password_hash) {
+          const ok = await bcrypt.compare(curPass, String(user.password_hash));
+          if (!ok) return NextResponse.json({ error: "Current password is incorrect." }, { status: 400 });
+        }
+      }
+
+      const recent = await pool.query(
+        `SELECT id FROM ufx_settings_otps
+         WHERE user_id = $1 AND purpose = $2 AND created_at > NOW() - INTERVAL '45 seconds'
+         ORDER BY id DESC LIMIT 1`,
+        [userId, purpose]
+      );
+      if (recent.rows.length > 0) {
+        return NextResponse.json({ error: "Code already sent recently. Please wait a few seconds or check spam." }, { status: 429 });
+      }
+
+      const crypto = await import("crypto");
+      const otpCode = String(crypto.randomInt(100000, 1000000));
+      const codeHash = crypto.createHash("sha256").update(`${userId}:${purpose}:${otpCode}`).digest("hex");
+
+      await pool.query(
+        `INSERT INTO ufx_settings_otps (user_id, purpose, target_email, code_hash, attempts, expires_at, created_at)
+         VALUES ($1, $2, $3, $4, 0, NOW() + INTERVAL '10 minutes', NOW())`,
+        [userId, purpose, recipientEmail, codeHash]
+      );
+
+      const labelMap: Record<string, string> = {
+        change_email: "Email Address Change",
+        verify_email: "Email Verification",
+        set_pin: "Withdrawal PIN Setup",
+        toggle_2fa: "Two-Factor Authentication Update",
+      };
+      await sendBrevoOtpEmail(
+        recipientEmail,
+        otpCode,
+        labelMap[purpose] || "Password Change"
+      );
+
+      return NextResponse.json({
+        ok: true,
+        message: `6-digit verification code sent to ${recipientEmail}.`,
+      });
+    }
+
     if (action === "change_password") {
       const curPass = String(payload?.currentPassword || "");
       const newPass = String(payload?.newPassword || "");
@@ -321,8 +469,9 @@ export async function POST(req: NextRequest) {
       if (!curPass || !newPass || newPass.length < 6) {
         return NextResponse.json({ error: "Enter current password and a new password (min 6 chars)." }, { status: 400 });
       }
-      if (code.length !== 6) {
-        return NextResponse.json({ error: "Enter the 6-digit verification code first." }, { status: 400 });
+      const otpCheck = await verifyAndConsumeOtp(Number(userId), "change_password", code);
+      if (!otpCheck.ok) {
+        return NextResponse.json({ error: otpCheck.error || "Invalid verification code." }, { status: 400 });
       }
       const bcrypt = await import("bcryptjs").catch(() => null);
       if (bcrypt && user.password_hash) {
@@ -341,8 +490,9 @@ export async function POST(req: NextRequest) {
       if (!nextEmail || !nextEmail.includes("@")) {
         return NextResponse.json({ error: "Enter a valid new email address." }, { status: 400 });
       }
-      if (code.length !== 6) {
-        return NextResponse.json({ error: "Enter the 6-digit verification code first." }, { status: 400 });
+      const otpCheck = await verifyAndConsumeOtp(Number(userId), "change_email", code);
+      if (!otpCheck.ok) {
+        return NextResponse.json({ error: otpCheck.error || "Invalid verification code." }, { status: 400 });
       }
       await pool.query("UPDATE users SET email = $1, email_verified = FALSE WHERE id = $2", [nextEmail, userId]);
       await logUserEvent(Number(user.id), "Email Changed", "Changed email to " + nextEmail + " (re-verification required)");
