@@ -611,6 +611,8 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
     let ws: WebSocket | null = null;
     try {
       ws = new WebSocket(`wss://stream.binance.com:9443/stream?streams=paxgusdt@bookTicker/paxgusdt@kline_${wsInterval}`);
+      ws.onerror = () => {};
+      ws.onclose = () => {};
       ws.onmessage = (ev) => {
         if (!alive || controllerActive) return;
         try {
@@ -771,7 +773,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
       setLocks(data.locks || []);
     } catch {
       setUser((prev) => prev || {
-        id: 0, full_name: "Ultimax Trader", username: "UltimaxFX_Pro", email: "trader@ultimaxfx.com",
+        id: 0, full_name: user?.full_name || "", username: user?.username || "Loading...", email: "trader@ultimaxfx.com",
         phone: "", country: "Pakistan", created_at: new Date().toISOString(), trading_pool: 0,
         withdrawable_balance: 0, total_earnings: 0, profit_earnings: 0, bonuses: 0,
         builder_salary: 0, total_deposited: 0, total_withdrawn: 0, email_verified: false,
@@ -831,8 +833,16 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   };
 
   const handleLogout = async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/signin");
+    try {
+      await fetch("/api/auth/logout", { method: "POST", cache: "no-store" });
+    } catch {}
+    setUser(null);
+    router.refresh();
+    if (typeof window !== "undefined") {
+      window.location.replace("/signin");
+    } else {
+      router.push("/signin");
+    }
   };
 
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
