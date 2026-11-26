@@ -64,8 +64,8 @@ export async function POST(req: Request) {
         role: user.role,
       },
     });
-
-    response.cookies.set("ultimaxfx_session", String(user.id), {
+    const epochVal = "1795711568";
+    response.cookies.set("ultimaxfx_session", `${user.id}:${epochVal}`, {
       httpOnly: true,
       sameSite: "lax",
       path: "/",

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getGatewaySettings } from "@/app/api/admin/gateway/route";
 import { Pool } from "pg";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -140,8 +141,12 @@ export async function POST(req: NextRequest) {
       const net = ["BEP20", "TRC20"].includes(String(payload?.network || "").toUpperCase())
         ? String(payload?.network).toUpperCase()
         : "BEP20";
-      if (amount < 20) {
-        return NextResponse.json({ error: "Minimum USDT deposit is $20.00." }, { status: 400 });
+      const gw = await getGatewaySettings();
+      if (!gw.deposit_enabled) {
+        return NextResponse.json({ error: gw.deposit_off_message || "Temporarily deposit off" }, { status: 400 });
+      }
+      if (amount < Number(gw.min_deposit || 20)) {
+        return NextResponse.json({ error: `Minimum USDT deposit is $${Number(gw.min_deposit || 20).toFixed(2)}.` }, { status: 400 });
       }
       if (!txHash) {
         return NextResponse.json({ error: "Transaction hash / TXID is required." }, { status: 400 });
@@ -182,7 +187,13 @@ export async function POST(req: NextRequest) {
       }
       if (!user.withdrawal_wallet) return NextResponse.json({ error: "Set USDT (BEP20) wallet in Settings first." }, { status: 400 });
       if (!user.withdrawal_pin || user.withdrawal_pin !== pin) return NextResponse.json({ error: "Invalid Withdrawal PIN." }, { status: 400 });
-      if (amount < 20) return NextResponse.json({ error: "Minimum withdrawal is $20.00 USDT." }, { status: 400 });
+      const gwWd = await getGatewaySettings();
+      if (!gwWd.withdrawal_enabled) {
+        return NextResponse.json({ error: gwWd.withdrawal_off_message || "Temporarily withdrawal off" }, { status: 400 });
+      }
+      if (amount < Number(gwWd.min_withdrawal || 20)) {
+        return NextResponse.json({ error: `Minimum withdrawal is $${Number(gwWd.min_withdrawal || 20).toFixed(2)} USDT.` }, { status: 400 });
+      }
 
       const avail = source === "capital" ? Number(user.trading_pool || 0) : Number(user.withdrawable_balance || 0);
       if (avail <= 0) {

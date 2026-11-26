@@ -72,6 +72,21 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   const [activeTab, setActiveTab] = useState<TabId>(initialTab ?? ("signals" as TabId));
   useEffect(() => { if (initialTab) setActiveTab(initialTab); }, [initialTab]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [gatewaySettings, setGatewaySettings] = useState<{
+    deposit_enabled: boolean;
+    withdrawal_enabled: boolean;
+    min_deposit: number;
+    min_withdrawal: number;
+    deposit_off_message: string;
+    withdrawal_off_message: string;
+  }>({
+    deposit_enabled: true,
+    withdrawal_enabled: true,
+    min_deposit: 20,
+    min_withdrawal: 20,
+    deposit_off_message: "Temporarily deposit off",
+    withdrawal_off_message: "Temporarily withdrawal off",
+  });
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [transactions, setTransactions] = useState<any[]>([]);
@@ -605,7 +620,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
 
     setCandles([]);
     loadBackend(true);
-    const pollId = setInterval(() => loadBackend(false), 1000);
+    const pollId = setInterval(() => { if (typeof document === 'undefined' || document.visibilityState === 'visible') loadBackend(true); }, 5000);
 
     const wsInterval = signalTimeframe === "1m" ? "1m" : signalTimeframe === "15m" ? "15m" : signalTimeframe === "1H" ? "1h" : signalTimeframe === "4H" ? "4h" : signalTimeframe === "1D" ? "1d" : "1w";
     let ws: WebSocket | null = null;
@@ -674,11 +689,12 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   const [ticketModal, setTicketModal] = useState(false);
 
   const [depositNetwork, setDepositNetwork] = useState<"BEP20" | "TRC20">("BEP20");
-  const [depositAmount, setDepositAmount] = useState("500");
+  const [depositAmount, setDepositAmount] = useState("");
   const [depositHash, setDepositHash] = useState("");
   const [withdrawSource, setWithdrawSource] = useState<"profit" | "capital">("profit");
   const [withdrawAmount, setWithdrawAmount] = useState("");
   const [withdrawPin, setWithdrawPin] = useState("");
+  const [withdrawError, setWithdrawError] = useState("");
   const [compoundAmount, setCompoundAmount] = useState("");
   const [compoundTerm, setCompoundTerm] = useState(30);
   const [ticketSubject, setTicketSubject] = useState("");
@@ -752,7 +768,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   const loadDashboard = async (opts: { silent?: boolean } = {}) => {
     const silent = Boolean(opts.silent);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
+    const timer = setTimeout(() => controller.abort(), 12000);
     try {
       const res = await fetch("/api/dashboard", { cache: "no-store", credentials: "include", signal: controller.signal });
       if (res.status === 401) {
@@ -773,13 +789,13 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
       setLocks(data.locks || []);
     } catch {
       setUser((prev) => prev || {
-        id: 0, full_name: user?.full_name || "", username: user?.username || "Loading...", email: "trader@ultimaxfx.com",
+        id: 0, full_name: user?.full_name || "", username: user?.username || "", email: user?.email || "",
         phone: "", country: "Pakistan", created_at: new Date().toISOString(), trading_pool: 0,
         withdrawable_balance: 0, total_earnings: 0, profit_earnings: 0, bonuses: 0,
         builder_salary: 0, total_deposited: 0, total_withdrawn: 0, email_verified: false,
         kyc_status: "Unverified", withdrawal_wallet: "", withdrawal_wallet_label: "",
         has_pin: false, two_fa_enabled: false, telegram_connected: false,
-        ultimax_ai_enabled: false, referral_code: "UFX8842X", notify_email: true,
+        ultimax_ai_enabled: false, referral_code: user?.referral_code || "", notify_email: true,
         notify_payout: true, notify_referral: true
       });
     } finally {
@@ -831,6 +847,39 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
       setSubmitting(false);
     }
   };
+
+  useEffect(() => {
+    let active = true;
+    const loadGw = () => {
+      fetch("/api/admin/gateway", { cache: "no-store" })
+        .then((r) => r.json())
+        .then((j) => {
+          if (!active || !j?.settings) return;
+          setGatewaySettings({
+            deposit_enabled: Boolean(j.settings.deposit_enabled),
+            withdrawal_enabled: Boolean(j.settings.withdrawal_enabled),
+            min_deposit: Number(j.settings.min_deposit ?? 20),
+            min_withdrawal: Number(j.settings.min_withdrawal ?? 20),
+            deposit_off_message: String(j.settings.deposit_off_message || "Temporarily deposit off"),
+            withdrawal_off_message: String(j.settings.withdrawal_off_message || "Temporarily withdrawal off"),
+          });
+        })
+        .catch(() => {});
+    };
+    loadGw();
+    const onSync = () => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") loadGw();
+    };
+    const id = setInterval(onSync, 15000);
+    window.addEventListener("focus", loadGw);
+    document.addEventListener("visibilitychange", onSync);
+    return () => {
+      active = false;
+      clearInterval(id);
+      window.removeEventListener("focus", loadGw);
+      document.removeEventListener("visibilitychange", onSync);
+    };
+  }, []);
 
   const handleLogout = async () => {
     try {
@@ -1032,7 +1081,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
       } catch {}
     };
     pullBroadcast();
-    const timer = setInterval(pullBroadcast, 2000);
+    const timer = setInterval(() => { if (typeof document === 'undefined' || document.visibilityState === 'visible') pullBroadcast(); }, 8000);
     return () => {
       alive = false;
       clearInterval(timer);
@@ -1111,7 +1160,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
       } catch {}
     };
     syncCtrl();
-    const timer = setInterval(syncCtrl, 2000);
+    const timer = setInterval(() => { if (typeof document === 'undefined' || document.visibilityState === 'visible') syncCtrl(); }, 8000);
     return () => {
       alive = false;
       clearInterval(timer);
@@ -5808,6 +5857,13 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
               </div>
               <button onClick={() => setFundModal({ ...fundModal, open: false })} className="text-slate-400 hover:text-white px-2 py-1">✕</button>
             </div>
+            {!gatewaySettings.deposit_enabled ? (
+              <div className="rounded-xl bg-rose-500/15 border border-rose-500/40 px-4 py-8 text-center text-sm font-extrabold text-rose-300">
+                {gatewaySettings.deposit_off_message || "Temporarily deposit off"}
+              </div>
+            ) : (
+              <>
+
 
             <div className="grid grid-cols-2 gap-2.5">
               <button
@@ -5843,7 +5899,7 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
                 {depositNetwork === "BEP20" ? DEPOSIT_WALLET_BEP20 : DEPOSIT_WALLET_TRC20}
               </div>
               <p className="text-[11px] text-amber-300/90">
-                ⚠ Send only <strong>USDT</strong> via <strong>{depositNetwork === "BEP20" ? "BNB Smart Chain (BEP20)" : "Tron (TRC20)"}</strong>. Minimum deposit: $20.00.
+                ⚠ Send only <strong>USDT</strong> via <strong>{depositNetwork === "BEP20" ? "BNB Smart Chain (BEP20)" : "Tron (TRC20)"}</strong>. Minimum deposit: ${Number(gatewaySettings.min_deposit || 20).toFixed(2)}.
               </p>
             </div>
 
@@ -5890,6 +5946,8 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
             >
               {submitting ? "Depositing..." : "Deposit"}
             </button>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -5917,81 +5975,118 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
         const unlockedPool = Number(user.trading_pool || 0);
         const fullyLocked = totalWdLocked > 0 && unlockedProfit < 20 && unlockedPool < 20;
 
-        return (
-          <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setWithdrawModal(false)}>
-            <div className="rounded-2xl bg-[#0D121E] border border-[#F5A623]/45 max-w-md w-full p-6 space-y-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-              <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                <h3 className="text-base font-extrabold text-white">Withdraw USDT (BEP20)</h3>
-                <button type="button" onClick={() => setWithdrawModal(false)} className="px-2.5 py-1 rounded-lg bg-white/5 text-slate-300 text-xs cursor-pointer">✕</button>
+          return (
+            <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setWithdrawModal(false)}>
+              <div className="rounded-2xl bg-[#0D121E] border border-[#F5A623]/45 max-w-md w-full p-6 space-y-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                  <h3 className="text-base font-extrabold text-white">Withdraw USDT (BEP20)</h3>
+                  <button type="button" onClick={() => setWithdrawModal(false)} className="px-2.5 py-1 rounded-lg bg-white/5 text-slate-300 text-xs cursor-pointer">✕</button>
+                </div>
+                {!gatewaySettings.withdrawal_enabled ? (
+                  <div className="py-10 text-center text-sm font-extrabold text-rose-300">
+                    {gatewaySettings.withdrawal_off_message || "Temporarily withdrawal off"}
+                  </div>
+                ) : (
+                  <>
+                    {totalWdLocked > 0 && (
+                      <div className="rounded-xl bg-amber-500/12 border border-amber-400/40 p-3.5 space-y-1.5 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="font-extrabold text-amber-300 flex items-center gap-1.5">
+                            <span>🔒</span>
+                            <span>Compounding Lock Active</span>
+                          </span>
+                          <span className="font-mono font-bold text-amber-200">${totalWdLocked.toFixed(2)} Locked</span>
+                        </div>
+                        <p className="text-[11px] text-slate-300 leading-relaxed">
+                          {fullyLocked
+                            ? `Your entire balance ($${totalWdLocked.toFixed(2)}) is locked in auto-compounding. Withdrawals are locked until ${unlockDateLabel || "term completion"}.`
+                            : `$${totalWdLocked.toFixed(2)} is locked in compounding until ${unlockDateLabel || "term completion"}. Only your unlocked balance below can be withdrawn right now.`}
+                        </p>
+                        <div className="flex items-center justify-between pt-1 text-[11px] font-mono text-slate-300 border-t border-white/10">
+                          <span>Unlocked Profit: <strong className="text-emerald-400">${unlockedProfit.toFixed(2)}</strong></span>
+                          <span>Unlocked Pool: <strong className="text-white">${unlockedPool.toFixed(2)}</strong></span>
+                        </div>
+                      </div>
+                    )}
+                    {fullyLocked ? (
+                      <div className="space-y-3 pt-1">
+                        <button type="button" disabled className="w-full py-3 rounded-xl bg-white/5 border border-amber-400/30 text-amber-300 text-xs font-extrabold cursor-not-allowed">
+                          🔒 Withdrawals Locked Until {unlockDateLabel || "Term End"}
+                        </button>
+                        <button type="button" onClick={() => setWithdrawModal(false)} className="w-full py-2.5 rounded-xl bg-[#090D16] hover:bg-white/5 border border-white/10 text-slate-300 text-xs font-semibold cursor-pointer">
+                          Close
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-2 gap-2 text-xs">
+                          <button type="button" onClick={() => setWithdrawSource("profit")} className={`p-3 rounded-xl border text-left cursor-pointer ${withdrawSource === "profit" ? "border-[#F5A623] bg-[#F5A623]/15" : "border-white/10"}`}>
+                            <p className="font-bold text-white">Profit (0% fee)</p>
+                            <p className="text-[10px] font-mono text-emerald-400 mt-0.5">${unlockedProfit.toFixed(2)} avail</p>
+                          </button>
+                          <button type="button" onClick={() => setWithdrawSource("capital")} className={`p-3 rounded-xl border text-left cursor-pointer ${withdrawSource === "capital" ? "border-[#F5A623] bg-[#F5A623]/15" : "border-white/10"}`}>
+                            <p className="font-bold text-white">Capital (20% bot fee)</p>
+                            <p className="text-[10px] font-mono text-slate-300 mt-0.5">${unlockedPool.toFixed(2)} avail</p>
+                          </button>
+                        </div>
+                        <input type="number" value={withdrawAmount} onChange={(e) => { setWithdrawError(""); setWithdrawAmount(e.target.value); }} placeholder={`Amount (Min $${Number(gatewaySettings.min_withdrawal || 20)})`} className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs font-mono text-white" />
+                        <input type="password" maxLength={6} value={withdrawPin} onChange={(e) => { setWithdrawError(""); setWithdrawPin(e.target.value); }} placeholder="Withdrawal PIN" className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs text-white" />
+                        {withdrawError && (
+                          <div className="rounded-xl bg-rose-500/15 border border-rose-500/40 px-3.5 py-2.5 text-xs font-bold text-rose-300 flex items-center gap-2">
+                            <span>⚠️</span>
+                            <span>{withdrawError}</span>
+                          </div>
+                        )}
+                        <button type="button" onClick={async () => {
+                          setWithdrawError("");
+                          if (!gatewaySettings.withdrawal_enabled) {
+                            setWithdrawError(gatewaySettings.withdrawal_off_message || "Temporarily withdrawal off");
+                            return;
+                          }
+                          if (Number(withdrawAmount) < Number(gatewaySettings.min_withdrawal || 20)) {
+                            setWithdrawError(`Minimum withdrawal is $${Number(gatewaySettings.min_withdrawal || 20)}.`);
+                            return;
+                          }
+                          if (!user.email_verified || user.kyc_status !== "Verified") {
+                            setWithdrawError("Complete Email & Identity Verification (2/2) before withdrawing.");
+                            return;
+                          }
+                          if (!user.withdrawal_wallet) {
+                            setWithdrawError("Set USDT (BEP20) wallet in Settings first.");
+                            return;
+                          }
+                          if (!withdrawPin.trim()) {
+                            setWithdrawError("Enter your Withdrawal PIN.");
+                            return;
+                          }
+                          try {
+                            const res = await fetch("/api/dashboard/action", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ action: "withdraw_request", payload: { amount: withdrawAmount, source: withdrawSource, pin: withdrawPin } }),
+                            });
+                            const data = await res.json().catch(() => ({}));
+                            if (!res.ok || data?.error) {
+                              setWithdrawError(data?.error || "Withdrawal failed.");
+                              return;
+                            }
+                            setWithdrawError("");
+                            setWithdrawAmount("");
+                            setWithdrawPin("");
+                            setWithdrawModal(false);
+                            notify("success", data?.message || "Withdrawal request submitted.");
+                          } catch {
+                            setWithdrawError("Network error while submitting withdrawal.");
+                          }
+                        }} className="ufx-gold-btn w-full py-3 rounded-xl text-xs font-extrabold cursor-pointer">Submit Withdrawal</button>
+                      </>
+                    )}
+                  </>
+                )}
               </div>
-
-              {totalWdLocked > 0 && (
-                <div className="rounded-xl bg-amber-500/12 border border-amber-400/40 p-3.5 space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-extrabold text-amber-300 flex items-center gap-1.5">
-                      <span>🔒</span>
-                      <span>Compounding Lock Active</span>
-                    </span>
-                    <span className="font-mono font-bold text-amber-200">${totalWdLocked.toFixed(2)} Locked</span>
-                  </div>
-                  <p className="text-[11px] text-slate-300 leading-relaxed">
-                    {fullyLocked
-                      ? `Your entire balance ($${totalWdLocked.toFixed(2)}) is locked in auto-compounding. Withdrawals are locked until ${unlockDateLabel || "term completion"}.`
-                      : `$${totalWdLocked.toFixed(2)} is locked in compounding until ${unlockDateLabel || "term completion"}. Only your unlocked balance below can be withdrawn right now.`}
-                  </p>
-                  <div className="flex items-center justify-between pt-1 text-[11px] font-mono text-slate-300 border-t border-white/10">
-                    <span>Unlocked Profit: <strong className="text-emerald-400">${unlockedProfit.toFixed(2)}</strong></span>
-                    <span>Unlocked Pool: <strong className="text-white">${unlockedPool.toFixed(2)}</strong></span>
-                  </div>
-                </div>
-              )}
-
-              {fullyLocked ? (
-                <div className="space-y-3 pt-1">
-                  <button
-                    type="button"
-                    disabled
-                    className="w-full py-3 rounded-xl bg-white/5 border border-amber-400/30 text-amber-300 text-xs font-extrabold cursor-not-allowed"
-                  >
-                    🔒 Withdrawals Locked Until {unlockDateLabel || "Term End"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setWithdrawModal(false)}
-                    className="w-full py-2.5 rounded-xl bg-[#090D16] hover:bg-white/5 border border-white/10 text-slate-300 text-xs font-semibold cursor-pointer"
-                  >
-                    Close
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setWithdrawSource("profit")}
-                      className={`p-3 rounded-xl border text-left cursor-pointer ${withdrawSource === "profit" ? "border-[#F5A623] bg-[#F5A623]/15" : "border-white/10"}`}
-                    >
-                      <p className="font-bold text-white">Profit (0% fee)</p>
-                      <p className="text-[10px] font-mono text-emerald-400 mt-0.5">${unlockedProfit.toFixed(2)} avail</p>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setWithdrawSource("capital")}
-                      className={`p-3 rounded-xl border text-left cursor-pointer ${withdrawSource === "capital" ? "border-[#F5A623] bg-[#F5A623]/15" : "border-white/10"}`}
-                    >
-                      <p className="font-bold text-white">Capital (20% bot fee)</p>
-                      <p className="text-[10px] font-mono text-slate-300 mt-0.5">${unlockedPool.toFixed(2)} avail</p>
-                    </button>
-                  </div>
-                  <input type="number" value={withdrawAmount} onChange={(e) => setWithdrawAmount(e.target.value)} placeholder="Amount (Min $20)" className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs font-mono text-white" />
-                  <input type="password" maxLength={6} value={withdrawPin} onChange={(e) => setWithdrawPin(e.target.value)} placeholder="Withdrawal PIN" className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-xs text-white" />
-                  <button type="button" onClick={() => runAction("withdraw_request", { amount: withdrawAmount, source: withdrawSource, pin: withdrawPin }, () => setWithdrawModal(false))} className="ufx-gold-btn w-full py-3 rounded-xl text-xs font-extrabold cursor-pointer">Submit Withdrawal</button>
-                </>
-              )}
             </div>
-          </div>
-        );
-      })()}
+          );
+        })()}
 
       {compoundModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setCompoundModal(false)}>

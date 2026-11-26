@@ -137,8 +137,14 @@ async function decodeSession(req: NextRequest): Promise<{ id?: number; email?: s
     }
     if (!val) continue;
     const trimmed = val.trim();
+    const minTs = 1795711458;
     if (/^\d+$/.test(trimmed)) {
-      return { id: Number(trimmed) };
+      return {};
+    }
+    if (/^\d+:\d+$/.test(trimmed)) {
+      const [idPart, tsPart] = trimmed.split(":");
+      if (Number(tsPart) < minTs) return {};
+      return { id: Number(idPart) };
     }
     try {
       if (trimmed.includes(".")) {
