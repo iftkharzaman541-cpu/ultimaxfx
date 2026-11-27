@@ -1409,23 +1409,23 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
         </div>
       </aside>
 
-      <div className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-8">
-        <header className="sticky top-0 z-30 bg-[#07090F]/92 backdrop-blur-md border-b border-[#F5A623]/18 px-4 md:px-8 py-3.5 flex items-center justify-between gap-4">
+      <div className="flex-1 flex flex-col w-full max-w-full min-w-0 overflow-x-clip pb-24 lg:pb-8">
+        <header className="sticky top-0 z-30 w-full max-w-full min-w-0 bg-[#07090F]/92 backdrop-blur-md border-b border-[#F5A623]/18 px-3 sm:px-4 md:px-8 py-3 sm:py-3.5 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-3">
             <button onClick={() => setMobileMenuOpen(true)} className="lg:hidden p-2 rounded-xl bg-[#101522] border border-[#F5A623]/30 text-[#F5A623]">☰</button>
             <div>
-              <p className="text-xs text-slate-400">Welcome Back,</p>
-              <h1 className="text-base md:text-lg font-bold text-white tracking-tight">{user.username}</h1>
+              <p className="hidden sm:block text-xs text-slate-400">Welcome Back,</p>
+              <h1 className="hidden sm:block text-base md:text-lg font-bold text-white tracking-tight truncate max-w-[160px] md:max-w-none">{user.username}</h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 md:gap-3">
-            <button onClick={() => setActiveTab("wallet")} className="px-3.5 py-2 rounded-xl bg-[#111726] hover:bg-[#172035] border border-[#F5A623]/30 text-xs md:text-sm font-semibold text-white transition-all flex items-center gap-1.5">
+          <div className="flex items-center gap-1 sm:gap-2.5 md:gap-3 shrink-0">
+            <button onClick={() => setActiveTab("wallet")} className="px-2 sm:px-3.5 py-1 sm:py-2 rounded-xl bg-[#111726] hover:bg-[#172035] border border-[#F5A623]/30 text-[10px] sm:text-xs md:text-sm font-semibold text-white whitespace-nowrap shrink-0 transition-all flex items-center gap-1 sm:gap-1.5">
               <span className="text-[#F5A623]">↓</span>
               <span>Start Trading</span>
             </button>
             {activeTab === "dashboard" ? (
-              <button type="button" onClick={() => setActiveTab("wallet")} className="ufx-gold-btn px-3.5 md:px-4 py-2 rounded-xl text-xs md:text-sm flex items-center gap-1.5">
+              <button type="button" onClick={() => setActiveTab("wallet")} className="ufx-gold-btn px-2 sm:px-3.5 md:px-4 py-1 sm:py-2 rounded-xl text-[10px] sm:text-xs md:text-sm whitespace-nowrap shrink-0 flex items-center gap-1 sm:gap-1.5">
               <span>↑</span>
               <span>Withdraw</span>
             </button>
@@ -1443,7 +1443,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                     setNotifMenuOpen((v) => !v);
                   }}
                   aria-expanded={notifMenuOpen}
-                  className="relative p-2.5 rounded-xl bg-[#111726] border border-white/10 hover:border-[#F5A623]/40 text-slate-200 hover:text-white transition-all cursor-pointer"
+                  className="relative p-1.5 sm:p-2.5 rounded-xl bg-[#111726] border border-white/10 hover:border-[#F5A623]/40 text-slate-200 hover:text-white shrink-0 transition-all cursor-pointer"
                 >
                   <span>🔔</span>
                   {unreadNotifCount > 0 && (
@@ -1454,7 +1454,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                 </button>
 
                 <div
-                  className={`absolute right-0 mt-2.5 w-[340px] sm:w-[390px] rounded-2xl bg-[#111827]/95 backdrop-blur-xl border border-white/15 z-50 overflow-hidden transition-all duration-200 origin-top-right ${
+                  className={`fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 mt-2.5 w-auto sm:w-[390px] rounded-2xl bg-[#111827]/95 backdrop-blur-xl border border-white/15 z-50 overflow-hidden transition-all duration-200 origin-top-right ${
                     notifMenuOpen
                       ? "opacity-100 scale-100 translate-y-0 pointer-events-auto"
                       : "opacity-0 scale-95 -translate-y-1.5 pointer-events-none"
@@ -1512,15 +1512,15 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                     setProfileMenuOpen((v) => !v);
                   }}
                   aria-expanded={profileMenuOpen}
-                  className="flex items-center gap-2.5 pl-1.5 pr-3.5 py-1.5 rounded-2xl bg-[#111827] hover:bg-[#172033] border border-white/15 hover:border-[#F5A623]/40 text-white transition-all duration-150 cursor-pointer"
+                  className="flex items-center gap-1 sm:gap-2.5 pl-0.5 pr-1 sm:pl-1.5 sm:pr-3.5 py-0.5 sm:py-1.5 rounded-xl sm:rounded-2xl bg-[#111827] hover:bg-[#172033] border border-white/15 hover:border-[#F5A623]/40 text-white shrink-0 transition-all duration-150 cursor-pointer"
                 >
-                  <span className="w-8 h-8 rounded-xl bg-[#F5A623] text-[#07090F] font-extrabold text-xs flex items-center justify-center shrink-0">
+                  <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-[#F5A623] text-[#07090F] font-extrabold text-[11px] sm:text-xs flex items-center justify-center shrink-0">
                     {initials}
                   </span>
                   <span className="hidden sm:inline text-sm font-semibold text-white max-w-[160px] truncate">
                     {user.username}
                   </span>
-                  <span className={`text-xs text-slate-400 transition-transform duration-150 ${profileMenuOpen ? "rotate-180" : ""}`}>
+                  <span className={`hidden sm:inline text-xs text-slate-400 transition-transform duration-150 ${profileMenuOpen ? "rotate-180" : ""}`}>
                     ▾
                   </span>
                 </button>
@@ -1582,7 +1582,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
           </div>
         </header>
 
-        <main className="flex-1 px-4 md:px-8 py-6 max-w-[1440px] w-full mx-auto space-y-6">
+        <main className="flex-1 px-3 sm:px-4 md:px-8 py-4 sm:py-6 max-w-[1440px] w-full min-w-0 mx-auto space-y-4 sm:space-y-6 overflow-x-clip">
           {activeTab === "dashboard" && (
             <>
               {kycStepsDone < 2 && (
@@ -2519,7 +2519,7 @@ const handleClosePosition = (posId: string) => {
                 {/* Main 3-Column Pro Trading Grid */}
                 <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-start">
                   {/* Left: Institutional Order Book */}
-                  <div className="xl:col-span-3 rounded-2xl bg-[#0B0F19] border border-white/[0.08] p-3.5 flex flex-col justify-between gap-3 h-fit text-xs font-mono">
+                  <div className="order-last xl:order-none xl:col-span-3 rounded-2xl bg-[#0B0F19] border border-white/[0.08] p-3.5 flex flex-col justify-between gap-3 h-fit text-xs font-mono">
                     <div>
                       <div className="flex items-center justify-between pb-2.5 mb-2 border-b border-white/[0.07]">
                         <span className="font-sans font-bold text-white text-xs tracking-wide">Order Book</span>
@@ -6122,15 +6122,33 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
       <nav className="fixed bottom-0 inset-x-0 z-30 lg:hidden bg-[#090D16]/95 backdrop-blur-md border-t border-[#F5A623]/20 px-2 py-1.5 flex items-center justify-around">
         {[
           { id: "dashboard" as TabId, label: "Home", icon: "⊞" },
-          { id: "signals" as TabId, label: "Signals", icon: "◉" },
           { id: "wallet" as TabId, label: "Wallet", icon: "💳" },
+          { id: "signals" as TabId, label: "Signals", icon: "◉" },
           { id: "referrals" as TabId, label: "Team", icon: "👥" },
           { id: "profile" as TabId, label: "Profile", icon: "👤" },
-        ].map((m) => (
-          <button key={m.id} onClick={() => setActiveTab(m.id)} className={`flex flex-col items-center py-1 px-3 rounded-xl text-[10px] font-bold ${activeTab === m.id ? "text-[#F5A623]" : "text-slate-400"}`}>
-            <span className="text-base">{m.icon}</span><span>{m.label}</span>
-          </button>
-        ))}
+        ].map((m) => {
+          const isSignals = m.id === "signals";
+          const isActive = activeTab === m.id;
+          return (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setActiveTab(m.id)}
+              className={`relative border-0 bg-transparent shadow-none flex flex-col items-center justify-center transition-all duration-300 cursor-pointer ${
+                isSignals
+                  ? `-translate-y-1.5 py-1.5 px-3.5 text-[11px] font-extrabold ${
+                      isActive
+                        ? "text-[#F5A623] scale-105"
+                        : "text-[#F5A623]"
+                    }`
+                  : `py-1 px-3 rounded-xl text-[10px] font-bold ${isActive ? "text-[#F5A623]" : "text-slate-400"}`
+              }`}
+            >
+              <span className={`${isSignals ? "text-lg leading-tight animate-bounce" : "text-base"}`}>{m.icon}</span>
+              <span className={isSignals ? "tracking-wide leading-tight mt-0.5" : ""}>{m.label}</span>
+            </button>
+          );
+        })}
       </nav>
 
       {fundModal.open && (

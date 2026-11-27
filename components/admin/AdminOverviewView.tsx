@@ -2,9 +2,11 @@
 
 import React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AdminPayload } from "./types";
 
 export default function AdminOverviewView({ data }: { data: AdminPayload }) {
+  const router = useRouter();
   const quickModules = [
     {
       title: "Users Data",
