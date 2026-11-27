@@ -196,6 +196,56 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const action = String(body?.action || "sync_open").trim();
 
+    if (action === "update_tpsl") {
+      let tUserId = Number(body?.userId || 0);
+      const tEmail = String(body?.email || "").trim();
+      if (!tUserId && tEmail) {
+        const uRes = await client.query(
+          `SELECT id FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1`,
+          [tEmail]
+        );
+        if ((uRes.rowCount ?? 0) > 0) tUserId = Number(uRes.rows[0].id);
+      }
+      if (!tUserId) {
+        client.release();
+        return NextResponse.json({ ok: false, error: "User not found" }, { status: 400 });
+      }
+      const cId = String(body?.clientTradeId || "").trim();
+      const tSide = String(body?.side || "").toUpperCase();
+      const tEntry = Number(body?.entryPrice || 0);
+      const rawTp = body?.tp === null || body?.tp === undefined || body?.tp === "" ? null : Number(body.tp);
+      const rawSl = body?.sl === null || body?.sl === undefined || body?.sl === "" ? null : Number(body.sl);
+      const cleanTp = rawTp !== null && Number.isFinite(rawTp) && rawTp > 0 ? rawTp : null;
+      const cleanSl = rawSl !== null && Number.isFinite(rawSl) && rawSl > 0 ? rawSl : null;
+
+      let updated = 0;
+      if (cId) {
+        const r1 = await client.query(
+          `UPDATE trades
+           SET tp = $1, sl = $2, updated_at = NOW()
+           WHERE user_id = $3 AND client_trade_id = $4 AND UPPER(status) = 'OPEN'`,
+          [cleanTp, cleanSl, tUserId, cId]
+        );
+        updated = r1.rowCount ?? 0;
+      }
+      if (!updated) {
+        await client.query(
+          `UPDATE trades
+           SET tp = $1, sl = $2, updated_at = NOW()
+           WHERE id = (
+             SELECT id FROM trades
+             WHERE user_id = $3 AND UPPER(status) = 'OPEN'
+               AND ($4 = '' OR UPPER(side) = $4)
+               AND ($5 <= 0 OR ABS(COALESCE(entry_price, 0) - $5) < 0.05)
+             ORDER BY id DESC LIMIT 1
+           )`,
+          [cleanTp, cleanSl, tUserId, tSide, tEntry]
+        );
+      }
+      client.release();
+      return NextResponse.json({ ok: true, tp: cleanTp, sl: cleanSl });
+    }
+
     if (action === "reconcile_open") {
       let rUserId = Number(body?.userId || 0);
       const rEmail = String(body?.email || "").trim();

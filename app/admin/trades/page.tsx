@@ -52,10 +52,31 @@ export default function AdminTradesPage() {
       if (json?.ok) {
         setOpenTrades(Array.isArray(json.openTrades) ? json.openTrades : []);
         setClosedTrades(Array.isArray(json.closedTrades) ? json.closedTrades : []);
-        setMarketPrice(Number(json.marketPrice || 0));
+        setMarketPrice((prev) => (prev > 100 ? prev : Number(json.marketPrice || 0)));
         setLastSync(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
       }
     } catch {}
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    const syncLiveGold = async () => {
+      try {
+        const res = await fetch("/api/market/gold?tf=1m", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        const px = Number(data?.price ?? data?.liveSpotPrice ?? 0);
+        if (alive && Number.isFinite(px) && px > 100) {
+          setMarketPrice(px);
+        }
+      } catch {}
+    };
+    void syncLiveGold();
+    const timer = setInterval(syncLiveGold, 1000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
   }, []);
 
   useEffect(() => {

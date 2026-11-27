@@ -2643,6 +2643,25 @@ const applyPositionTpSl = (posId: string) => {
   );
   tpSlGraceRef.current = Date.now() + 300;
   setEditingTpSlId(null);
+  const uId = Number((user as any)?.id || 0);
+  const uEmail = String((user as any)?.email || "");
+  if (uId || uEmail) {
+    void fetch("/api/admin/trades", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        action: "update_tpsl",
+        userId: uId,
+        email: uEmail,
+        clientTradeId: String(posId),
+        side: (posObj as any)?.side || "",
+        entryPrice: Number((posObj as any)?.entryPrice || 0),
+        tp: nextTp !== undefined ? nextTp : null,
+        sl: nextSl !== undefined ? nextSl : null,
+      }),
+    }).catch(() => {});
+  }
 };
 
 const closePositionAtPrice = (posId: string, exitPriceOverride: number, reasonText: string) => {
