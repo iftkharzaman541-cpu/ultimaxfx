@@ -243,6 +243,151 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   };
   const hydratedRef = useRef<boolean>(false);
 
+  const syncedPosSigRef = useRef<Record<string, string>>({});
+  const adminClosedHandledRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const uId = Number((user as any)?.id || 0);
+    const uEmail = String((user as any)?.email || "");
+    if (!uId && !uEmail) return;
+    const activeIds = new Set(openPositions.map((p) => String(p.id)));
+    if (hydratedRef.current) {
+      void fetch("/api/admin/trades", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          action: "reconcile_open",
+          userId: uId,
+          email: uEmail,
+          activeClientTradeIds: Array.from(activeIds),
+        }),
+      }).catch(() => {});
+    }
+    for (const k of Object.keys(syncedPosSigRef.current)) {
+      if (!activeIds.has(k)) delete syncedPosSigRef.current[k];
+    }
+    const curMark = Number((typeof window !== "undefined" ? (window as any).__ufxLiveGoldPrice : 0) || 0);
+    for (const pos of openPositions) {
+      const idStr = String(pos.id);
+      if (adminClosedHandledRef.current.has(idStr)) continue;
+      const lotNum = Number((pos as any).lotSize ?? pos.sizeOz ?? 0.01);
+      const entryNum = Number(pos.entryPrice || 0);
+      const tpVal = pos.tp ?? null;
+      const slVal = pos.sl ?? null;
+      const sig = `${uId}|${pos.side}|${lotNum}|${entryNum}|${tpVal ?? ""}|${slVal ?? ""}`;
+      if (syncedPosSigRef.current[idStr] === sig) continue;
+      syncedPosSigRef.current[idStr] = sig;
+      void fetch("/api/admin/trades", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          action: "sync_open",
+          userId: uId,
+          email: uEmail,
+          clientTradeId: idStr,
+          symbol: "XAUUSD",
+          side: pos.side,
+          lotSize: lotNum,
+          entryPrice: entryNum,
+          markPrice: curMark > 100 ? curMark : undefined,
+          margin: Number(pos.margin || 0),
+          leverage: Number(pos.leverage || 1),
+          tp: tpVal,
+          sl: slVal,
+        }),
+      }).catch(() => {});
+    }
+  }, [openPositions, user]);
+
+  // Poll server for any open positions closed by Admin so user UI, history & balance update immediately
+  useEffect(() => {
+    const uId = Number((user as any)?.id || 0);
+    const uEmail = String((user as any)?.email || "");
+    if ((!uId && !uEmail) || openPositions.length === 0) return;
+
+    const checkAdminClosed = async () => {
+      try {
+        const ids = openPositions.map((p) => String(p.id));
+        const res = await fetch("/api/admin/trades", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            action: "user_status",
+            userId: uId,
+            email: uEmail,
+            clientTradeIds: ids,
+          }),
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const closedList: any[] = Array.isArray(data?.closedTrades) ? data.closedTrades : [];
+        if (closedList.length === 0) return;
+
+        const newlyClosedMap = new Map<string, any>();
+        for (const c of closedList) {
+          const cid = String(c.client_trade_id || "");
+          if (cid && !adminClosedHandledRef.current.has(cid)) {
+            adminClosedHandledRef.current.add(cid);
+            newlyClosedMap.set(cid, c);
+          }
+        }
+        if (newlyClosedMap.size === 0) return;
+
+        setOpenPositions((prev) => {
+          const closingPositions = prev.filter((p) => newlyClosedMap.has(String(p.id)));
+          if (closingPositions.length > 0) {
+            setTradeHistory((histPrev) => {
+              const newEntries = closingPositions.map((pos) => {
+                const srv = newlyClosedMap.get(String(pos.id));
+                const exitP = Number(srv?.exit_price || pos.entryPrice || 0);
+                const pnlVal = Number(srv?.pnl ?? 0);
+                const roeVal = pos.margin > 0 ? Number(((pnlVal / pos.margin) * 100).toFixed(2)) : 0;
+                return {
+                  id: `${pos.id}-adm-${Date.now()}`,
+                  side: pos.side,
+                  entryPrice: pos.entryPrice,
+                  exitPrice: Number(exitP.toFixed(2)),
+                  margin: pos.margin,
+                  leverage: pos.leverage,
+                  pnl: pnlVal,
+                  roe: roeVal,
+                  reason: srv?.close_reason || "Admin Closed",
+                  closedAt: new Date().toLocaleTimeString(),
+                  tradingPoolAfter: srv?.trading_pool_after,
+                  availableBalanceAfter: srv?.available_balance_after,
+                };
+              });
+              return [...newEntries, ...histPrev];
+            });
+          }
+          return prev.filter((p) => !newlyClosedMap.has(String(p.id)));
+        });
+
+        if (data?.balances) {
+          setUser((prev: any) =>
+            prev
+              ? {
+                  ...prev,
+                  trading_pool: Number(data.balances.trading_pool ?? prev.trading_pool ?? 0),
+                  withdrawable_balance: Number(
+                    data.balances.withdrawable_balance ?? prev.withdrawable_balance ?? 0
+                  ),
+                  pool_target: Number(data.balances.pool_target ?? prev.pool_target ?? 0),
+                }
+              : prev
+          );
+        }
+      } catch {}
+    };
+
+    void checkAdminClosed();
+    const timer = setInterval(checkAdminClosed, 1500);
+    return () => clearInterval(timer);
+  }, [openPositions, user]);
+
   // Restore saved Positions, Open Orders, History & Ticket prefs on mount / user load
   useEffect(() => {
     try {
@@ -505,6 +650,8 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
             body: JSON.stringify({
               userId: Number((user as any)?.id || 0),
               email: String((user as any)?.email || ""),
+              clientTradeId: String(pos.id),
+              reason: "TP/SL Closed",
               symbol: "XAUUSD",
               side: pos.side,
               entryPrice: Number((pos.entryPrice ?? exitP).toFixed(2)),
@@ -2612,6 +2759,8 @@ const handleClosePosition = (posId: string) => {
       body: JSON.stringify({
         userId: Number((user as any)?.id || 0),
         email: String((user as any)?.email || ""),
+        clientTradeId: String(target.id),
+        reason: "User Closed",
         symbol: "XAUUSD",
         side: target.side,
         entryPrice: Number((target.entryPrice ?? closeP).toFixed(2)),

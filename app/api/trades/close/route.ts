@@ -8,6 +8,8 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const tradeId = Number(body?.tradeId || 0);
+    const clientTradeId = String(body?.clientTradeId || "").trim();
+    const closeReason = String(body?.reason || "User Closed").trim() || "User Closed";
     let userId = Number(body?.userId || 0);
     const realizedPnl = Number(body?.realizedPnl);
     const exitPrice = Number(body?.exitPrice || 0);
@@ -41,6 +43,9 @@ export async function POST(req: NextRequest) {
       )
     `).catch(() => {});
     await client.query(`ALTER TABLE trades ADD COLUMN IF NOT EXISTS ticket_code VARCHAR(64)`).catch(() => {});
+    await client.query(`ALTER TABLE trades ADD COLUMN IF NOT EXISTS client_trade_id VARCHAR(120)`).catch(() => {});
+    await client.query(`ALTER TABLE trades ADD COLUMN IF NOT EXISTS close_reason VARCHAR(64)`).catch(() => {});
+    await client.query(`ALTER TABLE trades ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW()`).catch(() => {});
     await client.query("BEGIN");
 
     if (!userId) {
@@ -142,18 +147,86 @@ export async function POST(req: NextRequest) {
       );
       updatedCount = updRes.rowCount ?? 0;
     }
+    if (updatedCount === 0 && clientTradeId) {
+      const byClientId = await client.query(
+        `UPDATE trades
+         SET status = 'CLOSED',
+             close_reason = $1,
+             ticket_code = COALESCE(NULLIF(ticket_code, ''), $2),
+             lot_size = CASE WHEN $3 > 0 THEN $3 ELSE lot_size END,
+             entry_price = CASE WHEN $4 > 0 THEN $4 ELSE entry_price END,
+             exit_price = CASE WHEN $5 > 0 THEN $5 ELSE exit_price END,
+             pnl = $6,
+             trading_pool_after = $7,
+             available_balance_after = $8,
+             pool_target_after = $9,
+             updated_at = NOW(),
+             closed_at = NOW()
+         WHERE user_id = $10 AND client_trade_id = $11 AND UPPER(status) = 'OPEN'`,
+        [
+          closeReason,
+          ticketCode,
+          lotSize,
+          entryPrice,
+          exitPrice,
+          realizedPnl,
+          nextPool,
+          nextAvail,
+          nextTarget,
+          userId,
+          clientTradeId,
+        ]
+      );
+      updatedCount = byClientId.rowCount ?? 0;
+    }
+    if (updatedCount === 0) {
+      const byOpenMatch = await client.query(
+        `UPDATE trades
+         SET status = 'CLOSED',
+             close_reason = $1,
+             ticket_code = COALESCE(NULLIF(ticket_code, ''), $2),
+             exit_price = CASE WHEN $3 > 0 THEN $3 ELSE exit_price END,
+             pnl = $4,
+             trading_pool_after = $5,
+             available_balance_after = $6,
+             pool_target_after = $7,
+             updated_at = NOW(),
+             closed_at = NOW()
+         WHERE id = (
+           SELECT id FROM trades
+           WHERE user_id = $8 AND UPPER(status) = 'OPEN' AND UPPER(side) = UPPER($9)
+             AND ABS(COALESCE(entry_price, 0) - $10) < 0.05
+           ORDER BY id DESC LIMIT 1
+         )`,
+        [
+          closeReason,
+          ticketCode,
+          exitPrice,
+          realizedPnl,
+          nextPool,
+          nextAvail,
+          nextTarget,
+          userId,
+          side,
+          entryPrice,
+        ]
+      );
+      updatedCount = byOpenMatch.rowCount ?? 0;
+    }
     if (updatedCount === 0) {
       await client.query(
         `INSERT INTO trades
-           (user_id, symbol, side, lot_size, entry_price, exit_price, status, pnl, trading_pool_after, available_balance_after, pool_target_after, ticket_code, created_at, closed_at)
-         VALUES ($1, $2, $3, $4, $5, $6, 'CLOSED', $7, $8, $9, $10, $11, NOW(), NOW())`,
+           (user_id, client_trade_id, symbol, side, lot_size, entry_price, exit_price, status, close_reason, pnl, trading_pool_after, available_balance_after, pool_target_after, ticket_code, created_at, updated_at, closed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'CLOSED', $8, $9, $10, $11, $12, $13, NOW(), NOW(), NOW())`,
         [
           userId,
+          clientTradeId || null,
           symbol,
           side,
           lotSize > 0 ? lotSize : 0.01,
           entryPrice,
           exitPrice,
+          closeReason,
           realizedPnl,
           nextPool,
           nextAvail,
