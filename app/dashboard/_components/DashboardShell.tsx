@@ -963,15 +963,43 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   type DashboardNotif = { id: string; unread: boolean; title: string; body: string };
   const [notificationsList, setNotificationsList] = useState<DashboardNotif[]>([]);
   const [readNotifIds, setReadNotifIds] = useState<string[]>([]);
+  const [notifsHydrated, setNotifsHydrated] = useState(false);
 
   useEffect(() => {
     try {
-      const saved = JSON.parse(window.localStorage.getItem("ufx_read_notif_ids") || "[]");
-      if (Array.isArray(saved)) {
-        setReadNotifIds(saved.map((x: unknown) => String(x || "")).filter(Boolean));
+      const savedIdsRaw = JSON.parse(window.localStorage.getItem("ufx_read_notif_ids") || "[]");
+      const parsedIds = Array.isArray(savedIdsRaw)
+        ? savedIdsRaw.map((x: unknown) => String(x || "")).filter(Boolean)
+        : [];
+      setReadNotifIds(parsedIds);
+
+      const savedListRaw = JSON.parse(window.localStorage.getItem("ufx_notifications_list") || "[]");
+      if (Array.isArray(savedListRaw)) {
+        const cleaned: DashboardNotif[] = savedListRaw
+          .map((item: any) => {
+            const id = String(item?.id || "");
+            if (!id) return null;
+            const isRead = parsedIds.includes(id) || item?.unread === false;
+            return {
+              id,
+              unread: !isRead,
+              title: String(item?.title || ""),
+              body: String(item?.body || ""),
+            };
+          })
+          .filter((x): x is DashboardNotif => Boolean(x));
+        setNotificationsList(cleaned);
       }
     } catch {}
+    setNotifsHydrated(true);
   }, []);
+
+  useEffect(() => {
+    if (!notifsHydrated) return;
+    try {
+      window.localStorage.setItem("ufx_notifications_list", JSON.stringify(notificationsList.slice(0, 50)));
+    } catch {}
+  }, [notificationsList, notifsHydrated]);
 
   const markNotifRead = (id: string) => {
     setReadNotifIds((prev) => {
@@ -981,7 +1009,9 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
       } catch {}
       return next;
     });
-    setNotificationsList((prev) => prev.filter((n) => n.id !== id));
+    setNotificationsList((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, unread: false } : n))
+    );
   };
 
   const markAllNotifsRead = () => {
@@ -992,7 +1022,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
       } catch {}
       return next;
     });
-    setNotificationsList([]);
+    setNotificationsList((prev) => prev.map((n) => ({ ...n, unread: false })));
   };
 
   const unreadNotifications = notificationsList.filter(
@@ -1173,61 +1203,104 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
           return;
         }
         const payload = await res.json();
-        const ctrl = payload?.control || null;
-        let serverTimes: string[] = [];
-        if (ctrl?.signal_times_json) {
-          try {
-            const parsed = JSON.parse(ctrl.signal_times_json);
-            if (Array.isArray(parsed)) {
-              serverTimes = parsed.map((x: unknown) => String(x || "").trim()).filter(Boolean);
-            }
-          } catch {}
-        }
-        const rawMerged = serverTimes.length > 0 ? serverTimes : localTimes;
-      const mergedTimes = rawMerged.length > 0 ? rawMerged : ["14:00", "19:00", "22:00"];
-      if (alive) setUfxCustomTimes(mergedTimes);
-
-        const isLive = Boolean(ctrl?.signal_live || ctrl?.active);
-        const side: "BUY" | "SELL" = ctrl?.signal_side === "SELL" ? "SELL" : "BUY";
-        const tgt = Number(ctrl?.target_price || 0);
-        const token = String(ctrl?.started_at || ctrl?.updated_at || (isLive ? `${side}-${tgt}` : ""));
-
-        if (alive) {
-          setLiveSignalActive(isLive);
-          setUfxSide(side);
-          setUfxTarget(tgt);
-          if (isLive && token && token !== ufxPushToken) {
-            setUfxPushToken(token);
-            setUfxDismissedToken("");
-            const nKey = `ufx_sig_toast_${token}`;
+        const ctrl = payload?.control || payload?.data?.control || null;
+          const liveSig = payload?.liveSignal || null;
+          let serverTimes: string[] = [];
+          if (Array.isArray(payload?.signalTimes)) {
+            serverTimes = payload.signalTimes.map((x: unknown) => String(x || "").trim()).filter(Boolean);
+          } else if (ctrl?.signal_times_json) {
             try {
-              if (!window.localStorage.getItem(nKey)) {
-                window.localStorage.setItem(nKey, "1");
-                setNotificationsList((prev: any[]) => [
-                  {
-                    id: nKey,
-                    unread: true,
-                    title: `📡 ${side} Signal Active`,
-                    body: `XAU/USD ${side} trade signal live${tgt > 0 ? ` (Target ${tgt.toFixed(2)})` : ""}. Open Signals to trade.`,
-                  },
-                  ...(Array.isArray(prev) ? prev : []),
-                ]);
+              const parsed = JSON.parse(ctrl.signal_times_json);
+              if (Array.isArray(parsed)) {
+                serverTimes = parsed.map((x: unknown) => String(x || "").trim()).filter(Boolean);
               }
             } catch {}
           }
-          if (!isLive) {
-            setUfxPushToken("");
+          const rawMerged = serverTimes.length > 0 ? serverTimes : localTimes;
+          const mergedTimes = rawMerged.length > 0 ? rawMerged : ["14:00", "19:00", "22:00"];
+          if (alive) setUfxCustomTimes(mergedTimes);
+
+          const isShowActive = Boolean(
+            liveSig ? (liveSig.active && !liveSig.waitingMode) : ctrl?.live_signal_active
+          );
+          const rawSide = liveSig?.side || ctrl?.live_signal_side || ctrl?.signal_side;
+          const side: "BUY" | "SELL" = rawSide === "SELL" ? "SELL" : "BUY";
+          const entryPrice = Number(liveSig?.price ?? ctrl?.live_signal_price ?? 0);
+          const tgt = Number(liveSig?.tp ?? ctrl?.live_signal_tp ?? 0);
+          const slVal = Number(liveSig?.sl ?? ctrl?.live_signal_sl ?? 0);
+          const updatedAt = String(liveSig?.updatedAt || ctrl?.updated_at || "");
+          const token = isShowActive
+            ? (updatedAt || `show-${side}-${entryPrice}-${tgt}-${slVal}`)
+            : "";
+
+          let currentPool = Number((user as any)?.trading_pool ?? 0);
+          if (currentPool <= 0) {
+            try {
+              const dRes = await fetch("/api/dashboard", { cache: "no-store", credentials: "include" });
+              if (dRes.ok) {
+                const dJson = await dRes.json();
+                currentPool = Number(dJson?.user?.trading_pool ?? 0);
+                if (alive && dJson?.user) {
+                  setUser((prev: any) => (prev ? { ...prev, ...dJson.user } : dJson.user));
+                }
+              }
+            } catch {}
           }
-        }
+          const eligiblePool = currentPool > 50;
+
+          if (alive) {
+            setLiveSignalActive(isShowActive);
+            setUfxSide(side);
+            setUfxTarget(tgt);
+            if (isShowActive && eligiblePool && token) {
+              setUfxPushToken((prevTok) => (prevTok === token ? prevTok : token));
+              setUfxDismissedToken("");
+              const nKey = `ufx_sig_toast_${token}`;
+              try {
+                if (!window.localStorage.getItem(nKey)) {
+                  window.localStorage.setItem(nKey, "1");
+                  setNotificationsList((prev: DashboardNotif[]) => [
+                    {
+                      id: nKey,
+                      unread: true,
+                      title: `📡 ${side} Signal Active`,
+                      body: `XAU/USD ${side}${entryPrice > 0 ? ` @ ${entryPrice.toFixed(2)}` : ""}${tgt > 0 ? ` | TP ${tgt.toFixed(2)}` : ""}${slVal > 0 ? ` | SL ${slVal.toFixed(2)}` : ""}. Open Signals to trade.`,
+                    },
+                    ...(Array.isArray(prev) ? prev : []),
+                  ]);
+                }
+              } catch {}
+            }
+            if (!isShowActive) {
+              setUfxPushToken("");
+            }
+          }
       } catch {}
     };
     syncCtrl();
-    const timer = setInterval(() => { if (typeof document === 'undefined' || document.visibilityState === 'visible') syncCtrl(); }, 8000);
+    const onVisibleOrFocus = () => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        syncCtrl();
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibleOrFocus);
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("focus", onVisibleOrFocus);
+    }
+    const timer = setInterval(onVisibleOrFocus, 2500);
     return () => {
       alive = false;
       clearInterval(timer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibleOrFocus);
+      }
+      if (typeof window !== "undefined") {
+        window.removeEventListener("focus", onVisibleOrFocus);
+      }
     };
-  }, [ufxPushToken]);
+  }, []);
 
   if (loading || !user) {
   
@@ -1403,32 +1476,29 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                   </div>
 
                   <div className="max-h-[380px] overflow-y-auto divide-y divide-white/10 [color-scheme:dark] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-slate-600/50 hover:[&::-webkit-scrollbar-thumb]:bg-slate-500/70">
-                    {unreadNotifications.length === 0 ? (
+                    {notificationsList.length === 0 ? (
                       <div className="px-4 py-8 text-center text-xs text-slate-400">
-                        No unread notifications
+                        No notifications yet
                       </div>
                     ) : (
-                      unreadNotifications.map((item) => (
-                        <div
-                          key={item.id}
-                          onClick={() => markNotifRead(item.id)}
-                          className="p-4 hover:bg-white/[0.04] transition-colors cursor-pointer flex items-start gap-3"
-                        >
-                        <span
-                          className={`mt-1.5 w-2.5 h-2.5 rounded-full shrink-0 ${
-                            item.unread ? "bg-[#F5A623]" : "bg-slate-600/40"
-                          }`}
-                        />
-                        <div className="space-y-2 min-w-0">
-                          <p className="text-sm font-extrabold text-white leading-snug">
-                            {item.title}
-                          </p>
-                          <p className="text-xs text-slate-300/90 leading-relaxed">
-                            {item.body}
-                          </p>
-                        </div>
-                        </div>
-                      ))
+                      notificationsList.map((item) => {
+                        const isItemUnread = Boolean(item.unread && !readNotifIds.includes(item.id));
+                        return (
+                          <div
+                            key={item.id}
+                            onClick={() => markNotifRead(item.id)}
+                            className={`px-4 py-3 cursor-pointer transition-colors flex items-start gap-2.5 ${
+                              isItemUnread ? "bg-[#F5A623]/[0.06] hover:bg-white/[0.05]" : "opacity-75 hover:bg-white/[0.03]"
+                            }`}
+                          >
+                            <span className={`mt-1.5 h-2 w-2 rounded-full shrink-0 ${isItemUnread ? "bg-[#F5A623]" : "bg-slate-600"}`} />
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-bold text-white">{item.title}</div>
+                              <div className="text-[11px] text-slate-300 mt-0.5 leading-relaxed">{item.body}</div>
+                            </div>
+                          </div>
+                        );
+                      })
                     )}
                   </div>
                 </div>
