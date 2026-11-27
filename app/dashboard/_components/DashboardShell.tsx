@@ -2421,7 +2421,6 @@ const handleClosePosition = (posId: string) => {
                       <div className="flex flex-wrap items-center gap-2">
                         <h2 className="text-base font-extrabold tracking-tight text-white">Gold Spot / U.S. Dollar</h2>
                         <span className="px-2 py-0.5 rounded-md bg-[#F5A623]/15 border border-[#F5A623]/35 text-[#F5A623] text-[10px] font-extrabold tracking-wider">XAU/USD</span>
-                        <span className="px-2 py-0.5 rounded-md bg-white/[0.05] border border-white/10 text-slate-300 text-[10px] font-semibold">PERP · {leverage}x</span>
                       </div>
                       <p className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-2">
                         <span>Real-Time Spot Feed</span>
@@ -2998,9 +2997,6 @@ const handleClosePosition = (posId: string) => {
                       <div className="space-y-1.5">
                         <div className="flex justify-between text-[10px] uppercase tracking-wider text-slate-400">
                           <span>Lot Size (XAU/USD Forex)</span>
-                          <span className="font-mono text-[#F5A623]">
-                            0.01 Lot = $1/$1 • Est. ${(Math.max(0.01, Number(forexLot || 0.01)) / 0.01).toFixed(2)}/$1 move
-                          </span>
                         </div>
                         <input
                           type="number"
