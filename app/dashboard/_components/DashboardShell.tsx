@@ -4883,7 +4883,9 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
                       </div>
 
                       <div className="pt-2">
-                        {!emailCodeSent ? (
+                        {user.email_verified ? (
+                          <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs md:text-sm font-semibold text-emerald-300">✓ Registered email address verified</div>
+                        ) : !emailCodeSent ? (
                           <button
                             type="button"
                             onClick={async () => {

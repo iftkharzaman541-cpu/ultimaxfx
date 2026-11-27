@@ -5,7 +5,7 @@ import { getPool, ensureUsersTable } from "@/lib/db";
 
 
 async function sendWelcomeEmail(toEmail: string, fullName: string, username: string, referralCode: string) {
-  const host = process.env.BREVO_SMTP_HOST || "smtp-relay.brevo.com";
+  const host = process.env.BREVO_SMTP_HOST || "smtp-pulse.com";
   const port = Number(process.env.BREVO_SMTP_PORT || 587);
   const userSmtp = process.env.BREVO_SMTP_USER || "";
   const passSmtp = process.env.BREVO_SMTP_PASS || "";
@@ -29,7 +29,7 @@ async function sendWelcomeEmail(toEmail: string, fullName: string, username: str
     from: `"${fromName}" <${fromEmail}>`,
     to: toEmail,
     subject: "Welcome to UltimaxFX 🎉",
-    text: `Welcome aboard, ${displayName}! Your UltimaxFX account is ready. Invite friends with your link: ${refUrl} or open your dashboard: ${dashUrl}`,
+    text: `Welcome, ${displayName}! Your UltimaxFX account is ready. Invite friends with your link: ${refUrl} or open your dashboard: ${dashUrl}`,
     html: `<div style="margin:0;padding:32px 16px;background:#070B14;font-family:Arial,Helvetica,sans-serif;color:#E2E8F0;">
       <div style="max-width:520px;margin:0 auto;background:#0D1322;border:1px solid rgba(255,255,255,0.09);border-radius:16px;overflow:hidden;">
         <div style="padding:20px 28px;border-bottom:1px solid rgba(255,255,255,0.08);">
@@ -37,7 +37,7 @@ async function sendWelcomeEmail(toEmail: string, fullName: string, username: str
           <span style="font-size:11px;font-weight:700;letter-spacing:2px;color:#94A3B8;margin-left:4px;">FX</span>
         </div>
         <div style="padding:28px;">
-          <h1 style="margin:0 0 14px;font-size:22px;font-weight:700;color:#FFFFFF;">Welcome aboard, ${displayName} 🎉</h1>
+          <h1 style="margin:0 0 14px;font-size:22px;font-weight:700;color:#FFFFFF;">Welcome, ${displayName} 🎉</h1>
           <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#CBD5E1;">
             Your <strong style="color:#FFFFFF;">UltimaxFX</strong> account is ready. Here&rsquo;s how it works:
           </p>
