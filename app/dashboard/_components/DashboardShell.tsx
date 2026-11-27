@@ -868,7 +868,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
 
         setNotificationsList((prev) => {
           const prevIds = new Set(prev.map((item) => item.id));
-          const brandNew = normalizedNotifs.find((item) => item.unread && !prevIds.has(item.id));
+          const brandNew = normalizedNotifs.find((item) => item.unread && !prevIds.has(item.id) && !String(item.id).startsWith("ufx_sig_"));
           if (brandNew) {
             setToast({ type: "success", text: `${brandNew.title}: ${brandNew.body}` });
             setTimeout(() => setToast(null), 5000);
@@ -1007,7 +1007,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   const [notifMenuOpen, setNotifMenuOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const notifMenuRef = useRef<HTMLDivElement | null>(null);
-  type DashboardNotif = { id: string; unread: boolean; title: string; body: string };
+  type DashboardNotif = { id: string; unread: boolean; title: string; body: string; time?: string };
   const [notificationsList, setNotificationsList] = useState<DashboardNotif[]>([]);
   const [readNotifIds, setReadNotifIds] = useState<string[]>([]);
   const readNotifRef = useRef<string[]>([]);
@@ -1225,6 +1225,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   const [ufxSide, setUfxSide] = useState<"BUY" | "SELL">("BUY");
   const [ufxTarget, setUfxTarget] = useState<number>(0);
   const [ufxPushToken, setUfxPushToken] = useState<string>("");
+  const ufxPushTokenRef = useRef<string>("");
   const [ufxDismissedToken, setUfxDismissedToken] = useState<string>("");
 
   useEffect(() => {
@@ -1283,13 +1284,29 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
           setLiveSignalActive(isShowActive);
           setUfxSide(side);
           setUfxTarget(tgt);
-          if (isShowActive && token && token !== ufxPushToken) {
-            setUfxPushToken(token);
+          const nKey = `ufx_sig_${side}-${entryPrice}-${tgt}-${slVal}`;
+          const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+          let lastShownSig = ufxPushTokenRef.current;
+          if (!lastShownSig) {
+            try {
+              lastShownSig = window.localStorage.getItem("ufx_last_shown_sig") || "";
+              if (lastShownSig) ufxPushTokenRef.current = lastShownSig;
+            } catch {}
+          }
+          if (!isShowActive) {
+            if (ufxPushTokenRef.current) {
+              ufxPushTokenRef.current = "";
+              setUfxPushToken("");
+              try { window.localStorage.removeItem("ufx_last_shown_sig"); } catch {}
+            }
+          } else if (nKey && nKey !== lastShownSig) {
+            ufxPushTokenRef.current = nKey;
+            setUfxPushToken(nKey);
+            try { window.localStorage.setItem("ufx_last_shown_sig", nKey); } catch {}
             const notifTitle = `📡 ${side} Signal Active`;
             const notifBody = `XAU/USD ${side}${entryPrice > 0 ? ` @ ${entryPrice.toFixed(2)}` : ""}${tgt > 0 ? ` | TP ${tgt.toFixed(2)}` : ""}${slVal > 0 ? ` | SL ${slVal.toFixed(2)}` : ""}. Open Signals to trade.`;
             setToast({ type: "success", text: `${notifTitle}: ${notifBody}` });
             setTimeout(() => setToast(null), 5000);
-            const nKey = `ufx_sig_${token}`;
             let alreadyRead = readNotifRef.current.includes(nKey);
             try {
               const rawLs = JSON.parse(window.localStorage.getItem("ufx_read_notif_ids") || "[]");
@@ -1459,7 +1476,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
           <div
             role="status"
             aria-live="polite"
-            className={`fixed top-3 sm:top-5 left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 w-auto sm:w-[540px] max-w-[95vw] z-[70] rounded-2xl border backdrop-blur-xl transition-all duration-200 overflow-hidden ${tone.card}`}
+            className={`fixed top-3 sm:top-5 left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 w-auto sm:w-[540px] max-w-[95vw] z-[70] rounded-2xl border  transition-all duration-200 overflow-hidden ${tone.card}`}
           >
             <div className={`h-[3px] w-full ${tone.bar}`} />
             <div className="px-3.5 sm:px-4 py-2.5 sm:py-3 flex items-start sm:items-center gap-3">
@@ -1481,6 +1498,9 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                 <p className="text-[11px] sm:text-xs text-slate-300 mt-0.5 leading-snug break-words">
                   {bodyText}
                 </p>
+                <div className="text-[10px] text-slate-400 mt-1">
+                  {new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                </div>
               </div>
 
               <button
@@ -1497,7 +1517,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
       })()}
 
       {mobileMenuOpen && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-xs z-40 lg:hidden" onClick={() => setMobileMenuOpen(false)} />
+        <div className="fixed inset-0 bg-black/75  z-40 lg:hidden" onClick={() => setMobileMenuOpen(false)} />
       )}
 
       <aside className={`fixed lg:sticky top-0 left-0 z-40 h-screen w-64 bg-[#090D16] border-r border-[#F5A623]/18 flex flex-col justify-between overflow-hidden transition-transform duration-300 ${mobileMenuOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
@@ -1541,7 +1561,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
       </aside>
 
       <div className="flex-1 flex flex-col w-full max-w-full min-w-0 overflow-x-clip pb-24 lg:pb-8">
-        <header className="sticky top-0 z-30 w-full max-w-full min-w-0 bg-[#07090F]/92 backdrop-blur-md border-b border-[#F5A623]/18 px-3 sm:px-4 md:px-8 py-3 sm:py-3.5 flex items-center justify-between gap-2 sm:gap-4">
+        <header className="sticky top-0 z-30 w-full max-w-full min-w-0 bg-[#07090F]  border-b border-[#F5A623]/18 px-3 sm:px-4 md:px-8 py-3 sm:py-3.5 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-3">
             <button onClick={() => setMobileMenuOpen(true)} className="lg:hidden p-2 rounded-xl bg-[#101522] border border-[#F5A623]/30 text-[#F5A623]">☰</button>
             <div>
@@ -1585,7 +1605,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                 </button>
 
                 <div
-                  className={`fixed top-16 sm:top-auto sm:absolute left-3 right-3 sm:left-auto sm:right-0 sm:mt-2.5 w-auto sm:w-[390px] rounded-2xl bg-[#111827]/95 backdrop-blur-xl border border-white/15 z-50 overflow-hidden transition-all duration-200 origin-top-right ${
+                  className={`fixed top-16 sm:top-auto sm:absolute left-3 right-3 sm:left-auto sm:right-0 sm:mt-2.5 w-auto sm:w-[390px] rounded-2xl bg-[#111827]  border border-white/15 z-50 overflow-hidden transition-all duration-200 origin-top-right ${
                     notifMenuOpen
                       ? "opacity-100 scale-100 translate-y-0 pointer-events-auto"
                       : "opacity-0 scale-95 -translate-y-1.5 pointer-events-none"
@@ -1657,6 +1677,9 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                                 <span className={`${titleClass} truncate`}>{cleanTitle}</span>
                               </div>
                               <div className="text-[11px] text-slate-300 mt-0.5 leading-relaxed">{cleanBody}</div>
+                              {item.time && (
+                                <div className="text-[10px] text-slate-400 mt-1">{item.time}</div>
+                              )}
                             </div>
                           </div>
                         );
@@ -1688,7 +1711,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                 </button>
 
                 <div
-                  className={`absolute right-0 mt-2.5 w-64 rounded-2xl bg-[#111827]/95 backdrop-blur-xl border border-white/15 py-2 z-50 transition-all duration-150 origin-top-right ${
+                  className={`absolute right-0 mt-2.5 w-64 rounded-2xl bg-[#111827]  border border-white/15 py-2 z-50 transition-all duration-150 origin-top-right ${
                     profileMenuOpen
                       ? "opacity-100 scale-100 translate-y-0 pointer-events-auto"
                       : "opacity-0 scale-95 -translate-y-1 pointer-events-none"
@@ -1867,7 +1890,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="relative w-9 h-9 rounded-full bg-[#F5A623]/15 border border-[#F5A623]/40 flex items-center justify-center text-[#F5A623] shrink-0 overflow-visible shadow-[0_0_16px_rgba(245,166,35,0.25)]">
-                  <span className="absolute inset-0 rounded-full border border-[#F5A623]/45 animate-ping opacity-60 pointer-events-none" />
+                  <span className="absolute inset-0 rounded-full border border-[#F5A623]/45  opacity-60 pointer-events-none" />
                   <svg className="w-4 h-4 relative z-10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" className="animate-pulse" />
                     <path d="M8.5 8.5a5 5 0 0 0 0 7" className="animate-pulse [animation-delay:120ms]" />
@@ -2093,7 +2116,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                 <div className="ufx-card rounded-2xl p-5 space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-white">📈 LIVE MARKETS</h3>
-                    <span className="text-xs text-emerald-400 flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" /> Real-time</span>
+                    <span className="text-xs text-emerald-400 flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-400 " /> Real-time</span>
                   </div>
                   <div className="flex items-center gap-2">
                     {(["Forex", "Indices", "Stocks", "Crypto"] as const).map((cat) => (
@@ -3348,7 +3371,7 @@ const handleClosePosition = (posId: string) => {
     <div className="flex items-center justify-between gap-2">
       <span className="text-[10px] font-bold uppercase tracking-wider text-[#F5A623]"><span className="inline-flex items-center gap-2">
   <span className="relative w-6 h-6 rounded-full bg-[#F5A623]/15 border border-[#F5A623]/40 flex items-center justify-center text-[#F5A623] shrink-0 overflow-visible shadow-[0_0_12px_rgba(245,166,35,0.22)]">
-    <span className="absolute inset-0 rounded-full border border-[#F5A623]/45 animate-ping opacity-60 pointer-events-none" />
+    <span className="absolute inset-0 rounded-full border border-[#F5A623]/45  opacity-60 pointer-events-none" />
     <svg className="w-3.5 h-3.5 relative z-10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" className="animate-pulse" />
       <path d="M8.5 8.5a5 5 0 0 0 0 7" className="animate-pulse [animation-delay:120ms]" />
@@ -5039,7 +5062,7 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
                       <p className="text-xs md:text-sm text-slate-400 mt-1">Verify your email and unique government ID to unlock full withdrawals.</p>
                     </div>
                     <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#101522] border border-[#F5A623]/30 text-xs font-semibold text-slate-200 self-start sm:self-auto">
-                      <span className={`w-2 h-2 rounded-full ${isVerified ? "bg-emerald-400" : isPending ? "bg-amber-400 animate-ping" : "bg-slate-400"}`} />
+                      <span className={`w-2 h-2 rounded-full ${isVerified ? "bg-emerald-400" : isPending ? "bg-amber-400 " : "bg-slate-400"}`} />
                       <span>KYC Status: <strong className={isVerified ? "text-emerald-400" : isPending ? "text-[#F5A623]" : "text-slate-300"}>{kycNorm}</strong></span>
                     </div>
                   </div>
@@ -6281,7 +6304,7 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
         </main>
       </div>
 
-      <nav className="fixed bottom-0 inset-x-0 z-30 lg:hidden bg-[#090D16]/95 backdrop-blur-md border-t border-[#F5A623]/20 px-2 py-1.5 flex items-center justify-around">
+      <nav className="fixed bottom-0 inset-x-0 z-30 lg:hidden bg-[#090D16]  border-t border-[#F5A623]/20 px-2 py-1.5 flex items-center justify-around">
         {[
           { id: "dashboard" as TabId, label: "Home", icon: "⊞" },
           { id: "wallet" as TabId, label: "Wallet", icon: "💳" },
@@ -6306,7 +6329,7 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
                   : `py-1 px-3 rounded-xl text-[10px] font-bold ${isActive ? "text-[#F5A623]" : "text-slate-400"}`
               }`}
             >
-              <span className={`${isSignals ? "text-lg leading-tight animate-bounce" : "text-base"}`}>{m.icon}</span>
+              <span className={`${isSignals ? "text-lg leading-tight " : "text-base"}`}>{m.icon}</span>
               <span className={isSignals ? "tracking-wide leading-tight mt-0.5" : ""}>{m.label}</span>
             </button>
           );
@@ -6314,7 +6337,7 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
       </nav>
 
       {fundModal.open && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/80  flex items-center justify-center p-4">
           <div className="ufx-card rounded-2xl max-w-md w-full p-6 space-y-4 border-[#F5A623]/45">
             <div className="flex items-center justify-between">
               <div>
@@ -6442,7 +6465,7 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
         const fullyLocked = totalWdLocked > 0 && unlockedProfit < 20 && unlockedPool < 20;
 
           return (
-            <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setWithdrawModal(false)}>
+            <div className="fixed inset-0 z-50 bg-black/80  flex items-center justify-center p-4" onClick={() => setWithdrawModal(false)}>
               <div className="rounded-2xl bg-[#0D121E] border border-[#F5A623]/45 max-w-md w-full p-6 space-y-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-between border-b border-white/10 pb-3">
                   <h3 className="text-base font-extrabold text-white">Withdraw USDT (BEP20)</h3>
@@ -6555,7 +6578,7 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
         })()}
 
       {compoundModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setCompoundModal(false)}>
+        <div className="fixed inset-0 z-50 bg-black/80  flex items-center justify-center p-4" onClick={() => setCompoundModal(false)}>
           <div className="rounded-2xl bg-[#0D121E] border border-[#F5A623]/45 max-w-md w-full p-6 space-y-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div>

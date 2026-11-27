@@ -370,7 +370,38 @@ export async function GET(req: NextRequest) {
             if (row?.notif_id) readSet.add(String(row.notif_id));
           }
         } catch {}
-        const items: Array<{ id: string; unread: boolean; title: string; body: string }> = [];
+        const items: Array<{ id: string; unread: boolean; title: string; body: string; time?: string }> = [];
+        try {
+          const sigRes = await pool.query(
+            `SELECT
+               COALESCE(live_signal_active, false) AS live_signal_active,
+               COALESCE(live_signal_side, direction, 'BUY') AS side,
+               COALESCE(live_signal_price, target_price, 0)::float AS entry_price,
+               COALESCE(live_signal_tp, target_price, 0)::float AS tp_price,
+               COALESCE(live_signal_sl, 0)::float AS sl_price,
+               updated_at
+             FROM ufx_gold_chart_control
+             ORDER BY id DESC LIMIT 1`
+          );
+          const sigRow = sigRes.rows?.[0];
+          if (sigRow && sigRow.live_signal_active) {
+            const side = String(sigRow.side || "BUY").toUpperCase() === "SELL" ? "SELL" : "BUY";
+            const entryPrice = Number(sigRow.entry_price || 0);
+            const tpPrice = Number(sigRow.tp_price || 0);
+            const slPrice = Number(sigRow.sl_price || 0);
+            const sigId = `ufx_sig_${side}-${entryPrice}-${tpPrice}-${slPrice}`;
+            const sigTime = sigRow.updated_at
+              ? new Date(sigRow.updated_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+              : new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+            items.push({
+              id: sigId,
+              unread: !readSet.has(sigId),
+              title: `📡 ${side} Signal Active`,
+              body: `XAU/USD ${side}${entryPrice > 0 ? ` @ ${entryPrice.toFixed(2)}` : ""}${tpPrice > 0 ? ` | TP ${tpPrice.toFixed(2)}` : ""}${slPrice > 0 ? ` | SL ${slPrice.toFixed(2)}` : ""}. Open Signals to trade.`,
+              time: sigTime,
+            } as any);
+          }
+        } catch {}
         try {
           const logRes = await pool.query(
             `SELECT id, action_type, details, created_at FROM ufx_user_logs
