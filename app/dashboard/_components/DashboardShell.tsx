@@ -135,10 +135,10 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setLevDropdownOpen(false);
     };
-    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("pointerdown", onDocClick);
     document.addEventListener("keydown", onKeyDown);
     return () => {
-      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("pointerdown", onDocClick);
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [levDropdownOpen]);
@@ -839,16 +839,63 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
       }
       const data = await res.json();
       if (!res.ok) return;
-      if (data.user) {
+      if (data && data.user) {
         setUser(data.user);
         setProfileFullName(data.user.full_name || "");
         setProfilePhone(data.user.phone || "");
         setProfileCountry(data.user.country || "Pakistan");
+      } else if (!silent && data && data.error) {
+        notify("error", String(data.error));
       }
       setTransactions(data.transactions || []);
       setReferrals(data.referrals || []);
       setTickets(data.tickets || []);
       setLocks(data.locks || []);
+      const incomingNotifs = Array.isArray(data.notifications) ? data.notifications : [];
+      if (typeof window !== "undefined") {
+        const normalizedNotifs: DashboardNotif[] = incomingNotifs
+          .map((n: any) => {
+            const id = String(n?.id || "");
+            if (!id) return null;
+            return {
+              id,
+              unread: Boolean(n?.unread ?? true),
+              title: String(n?.title || "Notification"),
+              body: String(n?.body || ""),
+            };
+          })
+          .filter((x: DashboardNotif | null): x is DashboardNotif => Boolean(x));
+
+        setNotificationsList((prev) => {
+          const prevIds = new Set(prev.map((item) => item.id));
+          const brandNew = normalizedNotifs.find((item) => item.unread && !prevIds.has(item.id));
+          if (brandNew) {
+            setToast({ type: "success", text: `${brandNew.title}: ${brandNew.body}` });
+            setTimeout(() => setToast(null), 5000);
+          }
+          let lsReadIds: string[] = [];
+          try {
+            const rawLs = JSON.parse(window.localStorage.getItem("ufx_read_notif_ids") || "[]");
+            if (Array.isArray(rawLs)) lsReadIds = rawLs.map(String).filter(Boolean);
+          } catch {}
+          const readSet = new Set<string>([
+            ...readNotifRef.current,
+            ...lsReadIds,
+            ...prev.filter((p) => !p.unread).map((p) => p.id),
+          ]);
+          const activeSigItems = prev
+            .filter((item) => item.id.startsWith("ufx_sig_"))
+            .map((item) => ({ ...item, unread: readSet.has(item.id) ? false : item.unread }));
+          const mergedMap = new Map<string, DashboardNotif>();
+          for (const sigItem of activeSigItems) mergedMap.set(sigItem.id, sigItem);
+          for (const item of normalizedNotifs) {
+            const isRead = readSet.has(item.id) || item.unread === false;
+            const nextItem = { ...item, unread: !isRead };
+            if (!mergedMap.has(nextItem.id)) mergedMap.set(nextItem.id, nextItem);
+          }
+          return Array.from(mergedMap.values()).slice(0, 50);
+        });
+      }
     } catch {
       setUser((prev) => prev || {
         id: 0, full_name: user?.full_name || "", username: user?.username || "", email: user?.email || "",
@@ -872,7 +919,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
       if (typeof document === "undefined" || document.visibilityState === "visible") {
         loadDashboard({ silent: true });
       }
-    }, 3000);
+    }, 6000);
     const onVisible = () => {
       if (document.visibilityState === "visible") {
         loadDashboard({ silent: true });
@@ -963,71 +1010,66 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   type DashboardNotif = { id: string; unread: boolean; title: string; body: string };
   const [notificationsList, setNotificationsList] = useState<DashboardNotif[]>([]);
   const [readNotifIds, setReadNotifIds] = useState<string[]>([]);
+  const readNotifRef = useRef<string[]>([]);
+  useEffect(() => {
+    readNotifRef.current = readNotifIds;
+  }, [readNotifIds]);
   const [notifsHydrated, setNotifsHydrated] = useState(false);
 
   useEffect(() => {
     try {
+      window.localStorage.removeItem("ufx_notifications_list");
       const savedIdsRaw = JSON.parse(window.localStorage.getItem("ufx_read_notif_ids") || "[]");
       const parsedIds = Array.isArray(savedIdsRaw)
         ? savedIdsRaw.map((x: unknown) => String(x || "")).filter(Boolean)
         : [];
       setReadNotifIds(parsedIds);
-
-      const savedListRaw = JSON.parse(window.localStorage.getItem("ufx_notifications_list") || "[]");
-      if (Array.isArray(savedListRaw)) {
-        const cleaned: DashboardNotif[] = savedListRaw
-          .map((item: any) => {
-            const id = String(item?.id || "");
-            if (!id) return null;
-            const isRead = parsedIds.includes(id) || item?.unread === false;
-            return {
-              id,
-              unread: !isRead,
-              title: String(item?.title || ""),
-              body: String(item?.body || ""),
-            };
-          })
-          .filter((x): x is DashboardNotif => Boolean(x));
-        setNotificationsList(cleaned);
-      }
     } catch {}
     setNotifsHydrated(true);
   }, []);
 
-  useEffect(() => {
-    if (!notifsHydrated) return;
+  const persistReadIds = (idsToAdd: string[]) => {
+    const merged = Array.from(new Set([...readNotifRef.current, ...idsToAdd.filter(Boolean)]));
+    readNotifRef.current = merged;
+    setReadNotifIds(merged);
     try {
-      window.localStorage.setItem("ufx_notifications_list", JSON.stringify(notificationsList.slice(0, 50)));
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("ufx_read_notif_ids", JSON.stringify(merged));
+      }
     } catch {}
-  }, [notificationsList, notifsHydrated]);
+    return merged;
+  };
+
+  const syncReadIdsToServer = (ids: string[]) => {
+    const clean = Array.from(new Set(ids.map((x) => String(x || "").trim()).filter(Boolean)));
+    if (!clean.length || !user?.id) return;
+    fetch("/api/dashboard/action", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "mark_notifications_read",
+        userId: user.id,
+        payload: { ids: clean },
+      }),
+    }).catch(() => {});
+  };
 
   const markNotifRead = (id: string) => {
-    setReadNotifIds((prev) => {
-      const next = prev.includes(id) ? prev : [...prev, id];
-      try {
-        window.localStorage.setItem("ufx_read_notif_ids", JSON.stringify(next));
-      } catch {}
-      return next;
-    });
+    persistReadIds([id]);
+    syncReadIdsToServer([id]);
     setNotificationsList((prev) =>
       prev.map((n) => (n.id === id ? { ...n, unread: false } : n))
     );
   };
 
   const markAllNotifsRead = () => {
-    setReadNotifIds((prev) => {
-      const next = Array.from(new Set([...prev, ...notificationsList.map((n) => n.id)]));
-      try {
-        window.localStorage.setItem("ufx_read_notif_ids", JSON.stringify(next));
-      } catch {}
-      return next;
-    });
+    const allIds = notificationsList.map((n) => n.id);
+    persistReadIds(allIds);
+    syncReadIdsToServer(allIds);
     setNotificationsList((prev) => prev.map((n) => ({ ...n, unread: false })));
   };
 
-  const unreadNotifications = notificationsList.filter(
-    (n) => n.unread && !readNotifIds.includes(n.id)
-  );
+  const unreadNotifications = notificationsList.filter((n) => Boolean(n.unread));
   const unreadNotifCount = unreadNotifications.length;
 
   useEffect(() => {
@@ -1197,84 +1239,85 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
           }
         } catch {}
 
-        const res = await fetch("/api/admin/chart-controller", { cache: "no-store" });
+        const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimeframe || "1m"), {
+          cache: "no-store",
+          credentials: "include",
+        });
         if (!alive || !res.ok) {
           if (alive && localTimes.length > 0) setUfxCustomTimes(localTimes);
           return;
         }
         const payload = await res.json();
         const ctrl = payload?.control || payload?.data?.control || null;
-          const liveSig = payload?.liveSignal || null;
-          let serverTimes: string[] = [];
-          if (Array.isArray(payload?.signalTimes)) {
-            serverTimes = payload.signalTimes.map((x: unknown) => String(x || "").trim()).filter(Boolean);
-          } else if (ctrl?.signal_times_json) {
+        const liveSig = payload?.liveSignal || null;
+
+        let serverTimes: string[] = [];
+        if (Array.isArray(payload?.signalTimes)) {
+          serverTimes = payload.signalTimes.map((x: unknown) => String(x || "").trim()).filter(Boolean);
+        } else if (ctrl?.signal_times_json) {
+          try {
+            const parsed = JSON.parse(ctrl.signal_times_json);
+            if (Array.isArray(parsed)) {
+              serverTimes = parsed.map((x: unknown) => String(x || "").trim()).filter(Boolean);
+            }
+          } catch {}
+        }
+        const rawMerged = serverTimes.length > 0 ? serverTimes : localTimes;
+        const mergedTimes = rawMerged.length > 0 ? rawMerged : ["14:00", "19:00", "22:00"];
+        if (alive) setUfxCustomTimes(mergedTimes);
+
+        const isShowActive = Boolean(
+          liveSig ? (liveSig.active && !liveSig.waitingMode) : ctrl?.live_signal_active
+        );
+        const rawSide = liveSig?.side || ctrl?.live_signal_side || ctrl?.signal_side;
+        const side: "BUY" | "SELL" = rawSide === "SELL" ? "SELL" : "BUY";
+        const entryPrice = Number(liveSig?.price ?? ctrl?.live_signal_price ?? 0);
+        const tgt = Number(liveSig?.tp ?? ctrl?.live_signal_tp ?? 0);
+        const slVal = Number(liveSig?.sl ?? ctrl?.live_signal_sl ?? 0);
+        const updatedAt = String(liveSig?.updatedAt || ctrl?.updated_at || "");
+        const token = isShowActive
+          ? `${side}-${entryPrice}-${tgt}-${slVal}-${updatedAt}`
+          : "";
+
+        if (alive) {
+          setLiveSignalActive(isShowActive);
+          setUfxSide(side);
+          setUfxTarget(tgt);
+          if (isShowActive && token && token !== ufxPushToken) {
+            setUfxPushToken(token);
+            const notifTitle = `📡 ${side} Signal Active`;
+            const notifBody = `XAU/USD ${side}${entryPrice > 0 ? ` @ ${entryPrice.toFixed(2)}` : ""}${tgt > 0 ? ` | TP ${tgt.toFixed(2)}` : ""}${slVal > 0 ? ` | SL ${slVal.toFixed(2)}` : ""}. Open Signals to trade.`;
+            setToast({ type: "success", text: `${notifTitle}: ${notifBody}` });
+            setTimeout(() => setToast(null), 5000);
+            const nKey = `ufx_sig_${token}`;
+            let alreadyRead = readNotifRef.current.includes(nKey);
             try {
-              const parsed = JSON.parse(ctrl.signal_times_json);
-              if (Array.isArray(parsed)) {
-                serverTimes = parsed.map((x: unknown) => String(x || "").trim()).filter(Boolean);
+              const rawLs = JSON.parse(window.localStorage.getItem("ufx_read_notif_ids") || "[]");
+              if (Array.isArray(rawLs) && rawLs.map(String).includes(nKey)) {
+                alreadyRead = true;
               }
             } catch {}
+            setNotificationsList((prev: DashboardNotif[]) => {
+              const list = Array.isArray(prev) ? prev : [];
+              const existing = list.find((item) => item.id === nKey);
+              const isRead = alreadyRead || (existing ? existing.unread === false : false);
+              const filtered = list.filter((item) => item.id !== nKey);
+              return [
+                {
+                  id: nKey,
+                  unread: !isRead,
+                  title: notifTitle,
+                  body: notifBody,
+                },
+                ...filtered,
+              ].slice(0, 50);
+            });
+            setUfxDismissedToken("");
           }
-          const rawMerged = serverTimes.length > 0 ? serverTimes : localTimes;
-          const mergedTimes = rawMerged.length > 0 ? rawMerged : ["14:00", "19:00", "22:00"];
-          if (alive) setUfxCustomTimes(mergedTimes);
-
-          const isShowActive = Boolean(
-            liveSig ? (liveSig.active && !liveSig.waitingMode) : ctrl?.live_signal_active
-          );
-          const rawSide = liveSig?.side || ctrl?.live_signal_side || ctrl?.signal_side;
-          const side: "BUY" | "SELL" = rawSide === "SELL" ? "SELL" : "BUY";
-          const entryPrice = Number(liveSig?.price ?? ctrl?.live_signal_price ?? 0);
-          const tgt = Number(liveSig?.tp ?? ctrl?.live_signal_tp ?? 0);
-          const slVal = Number(liveSig?.sl ?? ctrl?.live_signal_sl ?? 0);
-          const updatedAt = String(liveSig?.updatedAt || ctrl?.updated_at || "");
-          const token = isShowActive
-            ? (updatedAt || `show-${side}-${entryPrice}-${tgt}-${slVal}`)
-            : "";
-
-          let currentPool = Number((user as any)?.trading_pool ?? 0);
-          if (currentPool <= 0) {
-            try {
-              const dRes = await fetch("/api/dashboard", { cache: "no-store", credentials: "include" });
-              if (dRes.ok) {
-                const dJson = await dRes.json();
-                currentPool = Number(dJson?.user?.trading_pool ?? 0);
-                if (alive && dJson?.user) {
-                  setUser((prev: any) => (prev ? { ...prev, ...dJson.user } : dJson.user));
-                }
-              }
-            } catch {}
+          if (!isShowActive) {
+            setUfxPushToken("");
           }
-          const eligiblePool = currentPool > 50;
-
-          if (alive) {
-            setLiveSignalActive(isShowActive);
-            setUfxSide(side);
-            setUfxTarget(tgt);
-            if (isShowActive && eligiblePool && token) {
-              setUfxPushToken((prevTok) => (prevTok === token ? prevTok : token));
-              setUfxDismissedToken("");
-              const nKey = `ufx_sig_toast_${token}`;
-              try {
-                if (!window.localStorage.getItem(nKey)) {
-                  window.localStorage.setItem(nKey, "1");
-                  setNotificationsList((prev: DashboardNotif[]) => [
-                    {
-                      id: nKey,
-                      unread: true,
-                      title: `📡 ${side} Signal Active`,
-                      body: `XAU/USD ${side}${entryPrice > 0 ? ` @ ${entryPrice.toFixed(2)}` : ""}${tgt > 0 ? ` | TP ${tgt.toFixed(2)}` : ""}${slVal > 0 ? ` | SL ${slVal.toFixed(2)}` : ""}. Open Signals to trade.`,
-                    },
-                    ...(Array.isArray(prev) ? prev : []),
-                  ]);
-                }
-              } catch {}
-            }
-            if (!isShowActive) {
-              setUfxPushToken("");
-            }
-          }
+        }
       } catch {}
     };
     syncCtrl();
@@ -1300,7 +1343,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
         window.removeEventListener("focus", onVisibleOrFocus);
       }
     };
-  }, []);
+  }, [signalTimeframe]);
 
   if (loading || !user) {
   
@@ -1359,11 +1402,99 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
         }
       `}</style>
 
-      {toast && (
-        <div className={`fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 px-5 py-3.5 rounded-xl border text-sm font-medium shadow-2xl backdrop-blur-md ${toast.type === "success" ? "bg-[#0D1A14]/95 border-emerald-500/50 text-emerald-300" : "bg-[#1F0E12]/95 border-rose-500/50 text-rose-300"}`}>
-          {toast.type === "success" ? "✓ " : "⚠ "}{toast.text}
-        </div>
-      )}
+      {toast && (() => {
+        const isSuccess = toast.type === "success";
+        const splitIdx = toast.text.indexOf(": ");
+        const hasTitle = splitIdx > 0 && splitIdx < 48;
+        const rawHead = hasTitle
+          ? toast.text.slice(0, splitIdx).replace(/^📡\s*/, "").trim()
+          : (isSuccess ? "Live Alert" : "Notice");
+        const rawBody = hasTitle ? toast.text.slice(splitIdx + 2).trim() : toast.text;
+        const upperCheck = `${rawHead} ${rawBody}`.toUpperCase();
+        const isBuySig = isSuccess && /\bBUY\b/.test(upperCheck);
+        const isSellSig = isSuccess && /\bSELL\b/.test(upperCheck);
+        const headText = (isBuySig || isSellSig)
+          ? rawHead.replace(/^(BUY|SELL)\s+/i, "").trim() || "Signal Active"
+          : rawHead;
+        const bodyText = (isBuySig || isSellSig)
+          ? rawBody.replace(/\s+\b(BUY|SELL)\b(?=\s*@|\s*\|)/gi, "").trim()
+          : rawBody;
+        const tone = isSellSig
+          ? {
+              card: "bg-[#1A0C11]/95 border-rose-500/50 shadow-[0_14px_38px_rgba(0,0,0,0.65),0_0_24px_rgba(244,63,94,0.22)]",
+              bar: "bg-gradient-to-r from-rose-500 via-red-400 to-rose-600",
+              icon: "bg-rose-500/15 border-rose-500/40 text-rose-400",
+              badge: "bg-rose-500/20 text-rose-300 border border-rose-500/35",
+              label: "SELL",
+              glyph: "📉",
+            }
+          : isBuySig
+          ? {
+              card: "bg-[#0A1712]/95 border-emerald-500/50 shadow-[0_14px_38px_rgba(0,0,0,0.65),0_0_24px_rgba(16,185,129,0.22)]",
+              bar: "bg-gradient-to-r from-emerald-500 via-green-400 to-emerald-600",
+              icon: "bg-emerald-500/15 border-emerald-500/40 text-emerald-400",
+              badge: "bg-emerald-500/20 text-emerald-300 border border-emerald-500/35",
+              label: "BUY",
+              glyph: "📈",
+            }
+          : isSuccess
+          ? {
+              card: "bg-[#0B1220]/95 border-[#F5A623]/40 shadow-[0_14px_38px_rgba(0,0,0,0.65),0_0_24px_rgba(245,166,35,0.16)]",
+              bar: "bg-gradient-to-r from-[#F5A623] via-amber-300 to-emerald-400",
+              icon: "bg-[#F5A623]/15 border-[#F5A623]/35 text-[#F5A623]",
+              badge: "bg-emerald-500/15 text-emerald-300 border border-emerald-500/25",
+              label: "Live",
+              glyph: "📡",
+            }
+          : {
+              card: "bg-[#1A0D12]/95 border-rose-500/45 shadow-[0_14px_38px_rgba(0,0,0,0.65),0_0_24px_rgba(244,63,94,0.18)]",
+              bar: "bg-gradient-to-r from-rose-500 via-amber-400 to-rose-400",
+              icon: "bg-rose-500/15 border-rose-500/35 text-rose-300",
+              badge: "bg-rose-500/15 text-rose-300 border border-rose-500/25",
+              label: "Alert",
+              glyph: "!",
+            };
+
+        return (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`fixed top-3 sm:top-5 left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 w-auto sm:w-[540px] max-w-[95vw] z-[70] rounded-2xl border backdrop-blur-xl transition-all duration-200 overflow-hidden ${tone.card}`}
+          >
+            <div className={`h-[3px] w-full ${tone.bar}`} />
+            <div className="px-3.5 sm:px-4 py-2.5 sm:py-3 flex items-start sm:items-center gap-3">
+              <div
+                className={`mt-0.5 sm:mt-0 w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center shrink-0 border text-sm font-black ${tone.icon}`}
+              >
+                {tone.glyph}
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <span className={`text-[10px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded ${tone.badge}`}>
+                    {tone.label}
+                  </span>
+                  <span className="text-xs sm:text-[13px] font-bold text-white truncate">
+                    {headText}
+                  </span>
+                </div>
+                <p className="text-[11px] sm:text-xs text-slate-300 mt-0.5 leading-snug break-words">
+                  {bodyText}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setToast(null)}
+                aria-label="Dismiss banner"
+                className="w-7 h-7 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/10 text-slate-300 hover:text-white flex items-center justify-center text-xs transition-colors cursor-pointer shrink-0"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {mobileMenuOpen && (
         <div className="fixed inset-0 bg-black/75 backdrop-blur-xs z-40 lg:hidden" onClick={() => setMobileMenuOpen(false)} />
@@ -1454,7 +1585,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                 </button>
 
                 <div
-                  className={`fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 mt-2.5 w-auto sm:w-[390px] rounded-2xl bg-[#111827]/95 backdrop-blur-xl border border-white/15 z-50 overflow-hidden transition-all duration-200 origin-top-right ${
+                  className={`fixed top-16 sm:top-auto sm:absolute left-3 right-3 sm:left-auto sm:right-0 sm:mt-2.5 w-auto sm:w-[390px] rounded-2xl bg-[#111827]/95 backdrop-blur-xl border border-white/15 z-50 overflow-hidden transition-all duration-200 origin-top-right ${
                     notifMenuOpen
                       ? "opacity-100 scale-100 translate-y-0 pointer-events-auto"
                       : "opacity-0 scale-95 -translate-y-1.5 pointer-events-none"
@@ -1482,7 +1613,26 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                       </div>
                     ) : (
                       notificationsList.map((item) => {
-                        const isItemUnread = Boolean(item.unread && !readNotifIds.includes(item.id));
+                        const isItemUnread = Boolean(item.unread);
+                        const combinedText = `${item.title} ${item.body}`.toUpperCase();
+                        const hasBuy = /\bBUY\b/.test(combinedText);
+                        const hasSell = /\bSELL\b/.test(combinedText);
+                        const dotClass = hasSell
+                          ? (isItemUnread ? "bg-rose-400 shadow-[0_0_8px_rgba(244,63,94,0.75)]" : "bg-rose-500/50")
+                          : hasBuy
+                          ? (isItemUnread ? "bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.75)]" : "bg-emerald-500/50")
+                          : (isItemUnread ? "bg-[#F5A623]" : "bg-slate-600");
+                        const titleClass = hasSell
+                          ? "text-xs font-bold text-rose-300"
+                          : hasBuy
+                          ? "text-xs font-bold text-emerald-300"
+                          : "text-xs font-bold text-white";
+                        const cleanTitle = (hasBuy || hasSell)
+                          ? item.title.replace(/^📡\s*/i, "").replace(/^(BUY|SELL)\s+/i, "").trim() || "Signal Active"
+                          : item.title;
+                        const cleanBody = (hasBuy || hasSell)
+                          ? item.body.replace(/\s+\b(BUY|SELL)\b(?=\s*@|\s*\|)/gi, "").trim()
+                          : item.body;
                         return (
                           <div
                             key={item.id}
@@ -1491,10 +1641,22 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
                               isItemUnread ? "bg-[#F5A623]/[0.06] hover:bg-white/[0.05]" : "opacity-75 hover:bg-white/[0.03]"
                             }`}
                           >
-                            <span className={`mt-1.5 h-2 w-2 rounded-full shrink-0 ${isItemUnread ? "bg-[#F5A623]" : "bg-slate-600"}`} />
+                            <span className={`mt-1.5 h-2 w-2 rounded-full shrink-0 ${dotClass}`} />
                             <div className="min-w-0 flex-1">
-                              <div className="text-xs font-bold text-white">{item.title}</div>
-                              <div className="text-[11px] text-slate-300 mt-0.5 leading-relaxed">{item.body}</div>
+                              <div className="flex items-center gap-1.5">
+                                {hasSell && (
+                                  <span className="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/35 shrink-0">
+                                    SELL
+                                  </span>
+                                )}
+                                {!hasSell && hasBuy && (
+                                  <span className="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 shrink-0">
+                                    BUY
+                                  </span>
+                                )}
+                                <span className={`${titleClass} truncate`}>{cleanTitle}</span>
+                              </div>
+                              <div className="text-[11px] text-slate-300 mt-0.5 leading-relaxed">{cleanBody}</div>
                             </div>
                           </div>
                         );

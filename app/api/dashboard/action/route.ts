@@ -543,6 +543,30 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, message: next ? "2FA enabled." : "2FA disabled." });
     }
 
+    if (action === "mark_notifications_read") {
+      const rawIds = Array.isArray(payload?.ids) ? payload.ids : [];
+      const cleanIds = Array.from(
+        new Set(rawIds.map((x: unknown) => String(x || "").trim()).filter(Boolean))
+      ).slice(0, 200);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS ufx_read_notifications (
+          user_id INTEGER NOT NULL,
+          notif_id VARCHAR(191) NOT NULL,
+          read_at TIMESTAMP DEFAULT NOW(),
+          PRIMARY KEY (user_id, notif_id)
+        )
+      `);
+      for (const nid of cleanIds) {
+        await pool.query(
+          `INSERT INTO ufx_read_notifications (user_id, notif_id, read_at)
+           VALUES ($1, $2, NOW())
+           ON CONFLICT (user_id, notif_id) DO UPDATE SET read_at = NOW()`,
+          [userId, nid]
+        );
+      }
+      return NextResponse.json({ ok: true, readIds: cleanIds });
+    }
+
     if (action === "update_notifications") {
       await pool.query("UPDATE users SET notify_email = $1, notify_payout = $2, notify_referral = $3 WHERE id = $4", [Boolean(payload?.notify_email), Boolean(payload?.notify_payout), Boolean(payload?.notify_referral), userId]);
       return NextResponse.json({ ok: true, message: "Preferences saved." });

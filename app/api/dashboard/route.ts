@@ -174,7 +174,7 @@ export async function GET(req: NextRequest) {
     else userRes = await pool.query("SELECT * FROM users WHERE username = $1 LIMIT 1", [s.username]);
 
     if (!userRes || userRes.rows.length === 0) {
-      return NextResponse.json(defaultPayload());
+      return NextResponse.json(defaultPayload(), { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } });
     }
 
     const u = userRes.rows[0];
@@ -351,6 +351,55 @@ export async function GET(req: NextRequest) {
         ...(Array.isArray(l3Rows) ? l3Rows : []).map((r: any) => ({ ...r, level: 3, sponsor: r.sponsor_username || r.referred_by || '' })),
       ],
       tickets: finalUserTickets,
+      notifications: await (async () => {
+        const readSet = new Set<string>();
+        try {
+          await pool.query(`
+            CREATE TABLE IF NOT EXISTS ufx_read_notifications (
+              user_id INTEGER NOT NULL,
+              notif_id VARCHAR(191) NOT NULL,
+              read_at TIMESTAMP DEFAULT NOW(),
+              PRIMARY KEY (user_id, notif_id)
+            )
+          `);
+          const rRes = await pool.query(
+            "SELECT notif_id FROM ufx_read_notifications WHERE user_id = $1",
+            [u.id]
+          );
+          for (const row of rRes.rows || []) {
+            if (row?.notif_id) readSet.add(String(row.notif_id));
+          }
+        } catch {}
+        const items: Array<{ id: string; unread: boolean; title: string; body: string }> = [];
+        try {
+          const logRes = await pool.query(
+            `SELECT id, action_type, details, created_at FROM ufx_user_logs
+             WHERE user_id = $1
+             ORDER BY created_at DESC LIMIT 12`,
+            [u.id]
+          );
+          for (const r of logRes.rows || []) {
+            const act = String(r.action_type || "Account Update");
+            const det = String(r.details || "").replace(/\|/g, " · ");
+            items.push({
+              id: `ufx_log_${r.id}`,
+              unread: !readSet.has(`ufx_log_${r.id}`),
+              title: `🔔 ${act}`,
+              body: det || `Updated at ${r.created_at ? new Date(r.created_at).toISOString() : "just now"}`,
+            });
+          }
+        } catch {}
+        for (const t of (Array.isArray(txRows) ? txRows : []).slice(0, 5)) {
+          const __txId = `ufx_tx_${t.id ?? t.tx_hash ?? t.created_at ?? Math.random()}`;
+            items.push({
+              id: __txId,
+              unread: readSet.has(__txId) ? false : (String(t.status || "").toLowerCase() !== "approved"),
+            title: `💳 ${t.type || "Transaction"} (${t.status || "Updated"})`,
+            body: `${Number(t.amount || 0).toFixed(2)} USDT${t.network ? ` · ${t.network}` : ""}`,
+          });
+        }
+        return items.slice(0, 20);
+      })(),
       locks: lockRows,
       activeBoost: await (async () => {
         try {
