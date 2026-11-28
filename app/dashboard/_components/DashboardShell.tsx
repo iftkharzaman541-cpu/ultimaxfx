@@ -4052,7 +4052,7 @@ const handleClosePosition = (posId: string) => {
                       
                       return (
                     <div className="pt-3 border-t border-white/[0.07] space-y-2.5">
-{initialTab === "signals" && (Number(user?.trading_pool ?? 0) + Number(user?.withdrawable_balance ?? 0)) > 50 && (
+{activeTab === "signals" && (
   <div className="rounded-xl bg-[#0B101B] border border-[#F5A623]/40 shadow-[0_0_16px_rgba(245,166,35,0.08)] p-2.5 space-y-2">
     <div className="flex items-center justify-between gap-2">
       <span className="text-[10px] font-bold uppercase tracking-wider text-[#F5A623]"><span className="inline-flex items-center gap-2">
@@ -4091,58 +4091,7 @@ const handleClosePosition = (posId: string) => {
     )}
       </div>
 )}
-                      {activeTab === "signals" && (() => {
-                            const poolVal = Number(user?.trading_pool ?? 0);
-                            const isPrime = poolVal >= 1000;
-                            const isStandard = !isPrime && poolVal >= 50;
-                            const hasAccess = isPrime || isStandard;
-                            return (
-                              <div className="w-full rounded-xl bg-[#070A12] border border-white/[0.1] px-3 py-2.5 space-y-1.5">
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[#F5A623]">
-                                    <span className="relative w-5 h-5 rounded-full bg-[#F5A623]/15 border border-[#F5A623]/40 flex items-center justify-center text-[#F5A623] shrink-0">
-                                      <span className="w-2 h-2 rounded-full bg-[#F5A623] animate-pulse" />
-                                    </span>
-                                    <span>{hasAccess ? "LIVE SIGNAL" : "NO SIGNALS"}</span>
-                                  </span>
-                                  <span className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold border ${isPrime ? "bg-amber-500/15 text-amber-300 border-amber-400/35" : isStandard ? "bg-emerald-500/15 text-emerald-300 border-emerald-400/35" : "bg-[#121827] text-slate-400 border-white/10"}`}>
-                                    {isPrime ? "PRIME" : isStandard ? "STANDARD" : "NO PLAN"}
-                                  </span>
-                                </div>
-                                {hasAccess ? (
-                                  liveSignalBroadcast.active && Number(liveSignalBroadcast.price) > 0 ? (
-                                    <div className="flex flex-wrap items-center justify-between gap-1.5 font-mono text-[11px]">
-                                      <div className="flex flex-wrap items-center gap-1.5">
-                                        <span className={`px-2 py-0.5 rounded font-extrabold uppercase text-[10px] ${liveSignalBroadcast.side === "SELL" ? "bg-rose-500/20 text-rose-300 border border-rose-500/40" : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"}`}>
-                                          {liveSignalBroadcast.side}
-                                        </span>
-                                        <span className="px-2 py-0.5 rounded bg-[#121827] border border-white/10 text-white font-bold">
-                                          {Number(liveSignalBroadcast.price).toFixed(2)}
-                                        </span>
-                                        <span className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#121827] border border-[#F5A623]/30">
-                                          <span className="text-emerald-400 font-bold">TP {Number(liveSignalBroadcast.tp) > 0 ? Number(liveSignalBroadcast.tp).toFixed(2) : "-"}</span>
-                                          <span className="text-white/20">|</span>
-                                          <span className="text-rose-400 font-bold">SL {Number(liveSignalBroadcast.sl) > 0 ? Number(liveSignalBroadcast.sl).toFixed(2) : "-"}</span>
-                                        </span>
-                                      </div>
-                                      <span className="text-[9px] font-sans text-slate-400">
-                                        {isPrime ? "Mon-Fri • 3/day" : "Mon/Wed/Fri • 2/day"}
-                                      </span>
-                                    </div>
-                                  ) : (
-                                    <div className="flex items-center justify-between gap-2 text-[11px]">
-                                      <span className="text-slate-400">Waiting for live signal broadcast...</span>
-                                      <span className="text-[9px] font-mono text-[#F5A623]">
-                                        {isPrime ? "3/day (M-F)" : "2/day (M/W/F)"}
-                                      </span>
-                                    </div>
-                                  )
-                                ) : (
-                                  <p className="text-[11px] text-slate-400">No signals available for current plan.</p>
-                                )}
-                              </div>
-                            );
-                          })()}
+                      
                           <div className="hidden sm:block space-y-2">
                             <div className="w-full rounded-xl bg-[#070A12] border border-white/[0.1] p-1 grid grid-cols-2 gap-1.5">
                               <button

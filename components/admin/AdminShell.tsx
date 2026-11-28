@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRouter } from "next/navigation";
@@ -42,11 +42,42 @@ export default function AdminShell({
   }) => React.ReactNode;
 }) {
   const pathname = usePathname();
+  const activeLabel = SIDEBAR_LINKS.find((l) => l.id === activeId || l.href === pathname)?.label || "Tab";
   const router = useRouter();
   const [data, setData] = useState<AdminPayload>(EMPTY_ADMIN_PAYLOAD);
   const [loading, setLoading] = useState<boolean>(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [toast, setToast] = useState<{ type: "ok" | "err"; msg: string } | null>(null);
+  const [tabSearch, setTabSearch] = useState("");
+  const adminMainRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setTabSearch("");
+  }, [activeId, pathname]);
+
+  useEffect(() => {
+    const root = adminMainRef.current;
+    if (!root) return;
+    const q = tabSearch.trim().toLowerCase();
+
+    // Target table rows, list items, and card items inside admin tab content
+    const candidates = Array.from(
+      root.querySelectorAll("tbody tr, [data-search-item], ul > li")
+    ).filter((el) => {
+      // Skip items that contain nested filterable items so parent wrappers don't hide children
+      return !el.querySelector("tbody tr, [data-search-item], ul > li");
+    });
+
+    candidates.forEach((el) => {
+      const htmlEl = el as HTMLElement;
+      if (!q) {
+        htmlEl.style.display = "";
+        return;
+      }
+      const txt = (htmlEl.innerText || htmlEl.textContent || "").toLowerCase();
+      htmlEl.style.display = txt.includes(q) ? "" : "none";
+    });
+  }, [tabSearch, loading, data, activeId, pathname]);
 
   const notify = useCallback((type: "ok" | "err", msg: string) => {
     setToast({ type, msg });
@@ -383,7 +414,35 @@ export default function AdminShell({
           </button>
         </header>
 
-        <main className="flex-1 px-4 md:px-8 py-6 max-w-[1400px] w-full mx-auto space-y-6">
+        <main ref={adminMainRef} className="flex-1 px-4 md:px-8 py-6 max-w-[1400px] w-full mx-auto space-y-6">
+          {/* Universal Search Bar for Active Admin Tab */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl bg-[#0D121E] border border-[#F5A623]/25 px-3.5 py-2.5">
+            <div className="relative flex-1">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-[#F5A623]">
+                🔍
+              </span>
+              <input
+                type="text"
+                value={tabSearch}
+                onChange={(e) => setTabSearch(e.target.value)}
+                placeholder={`Search inside ${activeLabel}... (name, email, ID, status, amount)`}
+                className="w-full rounded-xl bg-[#07090F] border border-white/10 focus:border-[#F5A623] pl-8 pr-8 py-2 text-xs md:text-sm text-white placeholder:text-slate-500 outline-none transition-colors"
+              />
+              {tabSearch && (
+                <button
+                  type="button"
+                  onClick={() => setTabSearch("")}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-white cursor-pointer"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+            <span className="text-[11px] font-mono text-slate-400 shrink-0 px-1">
+              {tabSearch.trim() ? `Filtering: "${tabSearch.trim()}"` : `Tab: ${activeLabel}`}
+            </span>
+          </div>
           {/* Summary Metrics */}
           <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-3">
             {[
