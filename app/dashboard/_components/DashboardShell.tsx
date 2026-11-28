@@ -1502,7 +1502,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
     { id: "app", label: "Get the App", icon: "⬇" },
   ];
 
-  const totalAssets = (user?.trading_pool || 0) + (user?.withdrawable_balance || 0);
+  const totalAssets = Number(user?.trading_pool || 0) + Math.max(0, Number(user?.withdrawable_balance || 0));
   const kycStepsDone = (user?.email_verified ? 1 : 0) + (user?.kyc_status === "Verified" ? 1 : 0);
   const capPercent = user && user.trading_pool > 0 ? Math.min(300, Math.round((user.total_earnings / user.trading_pool) * 100)) : 0;
   const referralUrl = `https://ultimaxfx.com/register?ref=${user?.referral_code || "UFX8842X"}`;
@@ -2725,7 +2725,7 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
               : 0;
 
             const handlePlaceOrder = (side: "BUY" | "SELL") => {
-    const currentTotalAssets = Number((user as any)?.trading_pool ?? 0) + Number((user as any)?.withdrawable_balance ?? 0);
+    const currentTotalAssets = Number(user?.trading_pool || 0) + Math.max(0, Number(user?.withdrawable_balance || 0));
       if (currentTotalAssets <= 0) {
         notify("error", "Not enough balance. Please deposit to trade.");
         return;
@@ -3332,117 +3332,258 @@ const handleClosePosition = (posId: string) => {
                             No active positions. Place a <strong className="text-emerald-400">Buy / Long</strong> or <strong className="text-rose-400">Sell / Short</strong> order on the right.
                           </div>
                         ) : (
-                          <div className="max-h-[240px] overflow-y-auto pr-1">
-<table className="w-full text-left text-[11px] font-mono">
+                          <div className="max-h-[360px] overflow-y-auto pr-0.5">
+                          {/* Mobile Professional Position Cards */}
+                          <div className="sm:hidden space-y-2.5">
+                            {openPositions.map((pos) => {
+                              const lotVal = Math.max(0.01, Number((pos as any).lotSize ?? pos.sizeOz ?? forexLot ?? 0.01));
+                              const liveChartPrice = Number(goldData.price || 0);
+                              const fallbackMark = pos.side === "BUY" ? bestBid : bestAsk;
+                              const markP = liveChartPrice > 0
+                                ? Number((pos.side === "BUY" ? liveChartPrice - 0.25 : liveChartPrice + 0.25).toFixed(2))
+                                : fallbackMark;
+                              const diff = pos.side === "BUY" ? markP - pos.entryPrice : pos.entryPrice - markP;
+                              const pnl = Number((diff * (lotVal / 0.01)).toFixed(2));
+                              const isEditing = editingTpSlId === pos.id;
+                              const tpVal = tpSlDrafts[pos.id]?.tp ?? ((pos as any).tp ?? "");
+                              const slVal = tpSlDrafts[pos.id]?.sl ?? ((pos as any).sl ?? "");
+
+                              return (
+                                <div
+                                  key={pos.id}
+                                  className="rounded-xl bg-[#101726]/95 border border-white/[0.08] p-3 space-y-2.5"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <span className={`px-2 py-0.5 rounded font-sans font-bold text-[10px] tracking-wide shrink-0 ${pos.side === "BUY" ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30" : "bg-rose-500/15 text-rose-400 border border-rose-500/30"}`}>
+                                        {pos.side}
+                                      </span>
+                                      <span className="text-xs font-bold text-white font-sans truncate">XAU/USD</span>
+                                      <span className="text-[11px] font-mono text-slate-400 shrink-0">· {lotVal.toFixed(2)} lot</span>
+                                    </div>
+                                    <div className={`text-sm font-mono font-extrabold shrink-0 ${pnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                                      {pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}
+                                    </div>
+                                  </div>
+
+                                  <div className="grid grid-cols-2 gap-2 rounded-lg bg-black/30 border border-white/[0.05] px-2.5 py-2 text-[11px]">
+                                    <div>
+                                      <div className="text-[10px] text-slate-400 font-sans">Entry Price</div>
+                                      <div className="font-mono font-semibold text-slate-200 mt-0.5">${pos.entryPrice.toFixed(2)}</div>
+                                    </div>
+                                    <div className="text-right">
+                                      <div className="text-[10px] text-slate-400 font-sans">Mark Price</div>
+                                      <div className="font-mono font-semibold text-white mt-0.5">${markP.toFixed(2)}</div>
+                                    </div>
+                                  </div>
+
+                                  {(Number((pos as any).tp) > 0 || Number((pos as any).sl) > 0) && (
+                                    <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                                      {Number((pos as any).tp) > 0 && (
+                                        <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 font-semibold">
+                                          TP ${Number((pos as any).tp).toFixed(2)}
+                                        </span>
+                                      )}
+                                      {Number((pos as any).sl) > 0 && (
+                                        <span className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-400/30 text-rose-300 font-semibold">
+                                          SL ${Number((pos as any).sl).toFixed(2)}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  <div className="grid grid-cols-2 gap-2 pt-0.5 font-sans">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingTpSlId((prev) => {
+                                          const next = prev === pos.id ? null : pos.id;
+                                          if (next === pos.id) {
+                                            setTpSlDrafts((d) => ({
+                                              ...d,
+                                              [pos.id]: {
+                                                tp: (pos as any).tp !== undefined && (pos as any).tp !== null ? String((pos as any).tp) : "",
+                                                sl: (pos as any).sl !== undefined && (pos as any).sl !== null ? String((pos as any).sl) : "",
+                                              },
+                                            }));
+                                          }
+                                          return next;
+                                        });
+                                      }}
+                                      className="w-full py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-amber-300 font-bold text-xs transition-colors cursor-pointer"
+                                    >
+                                      TP / SL
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleClosePosition(pos.id)}
+                                      className="w-full py-1.5 rounded-lg bg-white/10 hover:bg-[#F5A623] text-white hover:text-[#07090F] font-bold text-xs transition-colors cursor-pointer"
+                                    >
+                                      Close Trade
+                                    </button>
+                                  </div>
+
+                                  {isEditing && (
+                                    <div className="pt-2 border-t border-white/[0.07] space-y-2 font-sans">
+                                      <div className="grid grid-cols-2 gap-2 text-[11px]">
+                                        <label className="flex flex-col gap-1 text-emerald-300">
+                                          <span>Take profit</span>
+                                          <input
+                                            type="text"
+                                            inputMode="decimal"
+                                            value={tpVal}
+                                            onChange={(e) => updatePositionTpSl(pos.id, "tp", e.target.value)}
+                                            placeholder="3562.26"
+                                            className="w-full px-2 py-1.5 rounded bg-[#060911] border border-emerald-500/35 text-xs font-mono text-emerald-200 outline-none"
+                                          />
+                                        </label>
+                                        <label className="flex flex-col gap-1 text-rose-300">
+                                          <span>Stop loss</span>
+                                          <input
+                                            type="text"
+                                            inputMode="decimal"
+                                            value={slVal}
+                                            onChange={(e) => updatePositionTpSl(pos.id, "sl", e.target.value)}
+                                            placeholder="3555.00"
+                                            className="w-full px-2 py-1.5 rounded bg-[#060911] border border-rose-500/35 text-xs font-mono text-rose-200 outline-none"
+                                          />
+                                        </label>
+                                      </div>
+                                      <div className="grid grid-cols-2 gap-2">
+                                        <button
+                                          type="button"
+                                          onClick={() => applyPositionTpSl(pos.id)}
+                                          className="w-full py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 font-semibold text-xs cursor-pointer"
+                                        >
+                                          Modify
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setEditingTpSlId(null)}
+                                          className="w-full py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-slate-300 font-semibold text-xs cursor-pointer"
+                                        >
+                                          Cancel
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {/* Desktop Clean Table */}
+                          <div className="hidden sm:block overflow-x-auto">
+                            <table className="w-full text-left text-[11px] font-mono">
                               <thead>
                                 <tr className="text-slate-400 border-b border-white/[0.06] font-sans">
-                                  <th className="py-1.5">Side</th>
-                                  <th className="py-1.5">Size</th>
-                                  <th className="py-1.5">Entry</th>
-                                  <th className="py-1.5">Mark</th>
-                                  <th className="py-1.5">Unrealized PnL</th>
-                                  <th className="py-1.5 text-right">Action</th>
+                                  <th className="py-1.5 pr-2">Side</th>
+                                  <th className="py-1.5 px-2">Size</th>
+                                  <th className="py-1.5 px-2">Entry</th>
+                                  <th className="py-1.5 px-2">Mark</th>
+                                  <th className="py-1.5 px-2">Unrealized PnL</th>
+                                  <th className="py-1.5 pl-2 text-right">Action</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-white/[0.05]">
                                 {openPositions.map((pos) => {
-                          const lotVal = Math.max(0.01, Number((pos as any).lotSize ?? pos.sizeOz ?? forexLot ?? 0.01));
-                      const liveChartPrice = Number(goldData.price || 0);
-                      const fallbackMark = pos.side === "BUY" ? bestBid : bestAsk;
-                      const markP = liveChartPrice > 0
-                        ? Number((pos.side === "BUY" ? liveChartPrice - 0.25 : liveChartPrice + 0.25).toFixed(2))
-                        : fallbackMark;
-                      const diff = pos.side === "BUY" ? markP - pos.entryPrice : pos.entryPrice - markP;
-                      const pnl = Number((diff * (lotVal / 0.01)).toFixed(2));
-                      const roe = pos.margin > 0 ? Number(((pnl / pos.margin) * 100).toFixed(2)) : 0;
-                      return (
-                          <React.Fragment key={pos.id}>
-                            <tr key={pos.id}>
-                          <td className="py-2">
-                            <span className={`px-1.5 py-0.5 rounded font-sans font-bold text-[10px] ${pos.side === "BUY" ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"}`}>
-                              {pos.side}
-                            </span>
-                          </td>
-                          <td className="py-2 text-white">{lotVal.toFixed(2)}</td>
-                          <td className="py-2 text-slate-300">${pos.entryPrice.toFixed(2)}</td>
-                          <td className="py-2 text-white">${markP.toFixed(2)}</td>
-                          <td className={`py-2 font-bold ${pnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                            {pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}
-                          </td>
-                          <td className="py-2 text-right whitespace-nowrap">
-                            {(Number((pos as any).tp) > 0 || Number((pos as any).sl) > 0) && (
-                              <span className="mr-2 inline-flex items-center gap-1.5 font-mono text-[10px] align-middle">
-                                {Number((pos as any).tp) > 0 && (
-                                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 font-semibold">
-                                    TP {Number((pos as any).tp).toFixed(2)}
-                                  </span>
-                                )}
-                                {Number((pos as any).sl) > 0 && (
-                                  <span className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-400/30 text-rose-300 font-semibold">
-                                    SL {Number((pos as any).sl).toFixed(2)}
-                                  </span>
-                                )}
-                              </span>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                  setEditingTpSlId((prev) => {
-                                    const next = prev === pos.id ? null : pos.id;
-                                    if (next === pos.id) {
-                                      setTpSlDrafts((d) => ({
-                                        ...d,
-                                        [pos.id]: {
-                                          tp: (pos as any).tp !== undefined && (pos as any).tp !== null ? String((pos as any).tp) : "",
-                                          sl: (pos as any).sl !== undefined && (pos as any).sl !== null ? String((pos as any).sl) : "",
-                                        },
-                                      }));
-                                    }
-                                    return next;
-                                  });
-                                }}
-                              className="mr-1.5 px-2 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-amber-300 font-sans font-bold text-[10px] transition-colors cursor-pointer"
-                            >
-                              TP/SL
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleClosePosition(pos.id)}
-                              className="px-2.5 py-1 rounded bg-white/10 hover:bg-[#F5A623] text-white hover:text-[#07090F] font-sans font-bold text-[10px] transition-colors cursor-pointer"
-                            >
-                              Close
-                            </button>
-                          </td>
-                        </tr>
-                        {editingTpSlId === pos.id && (
-                          <tr key={`${pos.id}-tpsl-row`} className="bg-[#090E1A]/95">
-                            <td colSpan={7} className="px-3 py-2 font-sans">
-                              <div className="flex flex-wrap items-center justify-end gap-3 text-[11px]">
-                                <label className="flex items-center gap-1.5 text-emerald-300">
-                                  <span>Take profit</span>
-                                  <input type="text" inputMode="decimal" value={tpSlDrafts[pos.id]?.tp ?? ((pos as any).tp ?? "")} onChange={(e) => updatePositionTpSl(pos.id, "tp", e.target.value)} placeholder="3562.26" className="w-28 px-2 py-1 rounded bg-[#060911] border border-emerald-500/35 text-xs font-mono text-emerald-200 outline-none" />
-                                </label>
-                                <label className="flex items-center gap-1.5 text-rose-300">
-                                  <span>Stop loss</span>
-                                  <input type="text" inputMode="decimal" value={tpSlDrafts[pos.id]?.sl ?? ((pos as any).sl ?? "")} onChange={(e) => updatePositionTpSl(pos.id, "sl", e.target.value)} placeholder="3555.00" className="w-28 px-2 py-1 rounded bg-[#060911] border border-rose-500/35 text-xs font-mono text-rose-200 outline-none" />
-                                </label>
-                                <button
-                                  type="button"
-                                  onClick={() => applyPositionTpSl(pos.id)}
-                                  className="px-3 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 font-semibold cursor-pointer"
-                                >
-                                  Modify
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                          </React.Fragment>
-                        );
-                    })}
+                                  const lotVal = Math.max(0.01, Number((pos as any).lotSize ?? pos.sizeOz ?? forexLot ?? 0.01));
+                                  const liveChartPrice = Number(goldData.price || 0);
+                                  const fallbackMark = pos.side === "BUY" ? bestBid : bestAsk;
+                                  const markP = liveChartPrice > 0
+                                    ? Number((pos.side === "BUY" ? liveChartPrice - 0.25 : liveChartPrice + 0.25).toFixed(2))
+                                    : fallbackMark;
+                                  const diff = pos.side === "BUY" ? markP - pos.entryPrice : pos.entryPrice - markP;
+                                  const pnl = Number((diff * (lotVal / 0.01)).toFixed(2));
+                                  return (
+                                    <React.Fragment key={pos.id}>
+                                      <tr>
+                                        <td className="py-2 pr-2">
+                                          <span className={`px-1.5 py-0.5 rounded font-sans font-bold text-[10px] ${pos.side === "BUY" ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"}`}>
+                                            {pos.side}
+                                          </span>
+                                        </td>
+                                        <td className="py-2 px-2 text-white">{lotVal.toFixed(2)}</td>
+                                        <td className="py-2 px-2 text-slate-300">${pos.entryPrice.toFixed(2)}</td>
+                                        <td className="py-2 px-2 text-white">${markP.toFixed(2)}</td>
+                                        <td className={`py-2 px-2 font-bold ${pnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                                          {pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}
+                                        </td>
+                                        <td className="py-2 pl-2 text-right whitespace-nowrap">
+                                          {(Number((pos as any).tp) > 0 || Number((pos as any).sl) > 0) && (
+                                            <span className="mr-2 inline-flex items-center gap-1.5 font-mono text-[10px] align-middle">
+                                              {Number((pos as any).tp) > 0 && (
+                                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 font-semibold">
+                                                  TP {Number((pos as any).tp).toFixed(2)}
+                                                </span>
+                                              )}
+                                              {Number((pos as any).sl) > 0 && (
+                                                <span className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-400/30 text-rose-300 font-semibold">
+                                                  SL {Number((pos as any).sl).toFixed(2)}
+                                                </span>
+                                              )}
+                                            </span>
+                                          )}
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setEditingTpSlId((prev) => {
+                                                const next = prev === pos.id ? null : pos.id;
+                                                if (next === pos.id) {
+                                                  setTpSlDrafts((d) => ({
+                                                    ...d,
+                                                    [pos.id]: {
+                                                      tp: (pos as any).tp !== undefined && (pos as any).tp !== null ? String((pos as any).tp) : "",
+                                                      sl: (pos as any).sl !== undefined && (pos as any).sl !== null ? String((pos as any).sl) : "",
+                                                    },
+                                                  }));
+                                                }
+                                                return next;
+                                              });
+                                            }}
+                                            className="mr-1.5 px-2 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-amber-300 font-sans font-bold text-[10px] transition-colors cursor-pointer"
+                                          >
+                                            TP/SL
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleClosePosition(pos.id)}
+                                            className="px-2.5 py-1 rounded bg-white/10 hover:bg-[#F5A623] text-white hover:text-[#07090F] font-sans font-bold text-[10px] transition-colors cursor-pointer"
+                                          >
+                                            Close
+                                          </button>
+                                        </td>
+                                      </tr>
+                                      {editingTpSlId === pos.id && (
+                                        <tr key={`${pos.id}-tpsl-row`} className="bg-[#090E1A]/95">
+                                          <td colSpan={6} className="px-3 py-2 font-sans">
+                                            <div className="flex flex-wrap items-center justify-end gap-3 text-[11px]">
+                                              <label className="flex items-center gap-1.5 text-emerald-300">
+                                                <span>Take profit</span>
+                                                <input type="text" inputMode="decimal" value={tpSlDrafts[pos.id]?.tp ?? ((pos as any).tp ?? "")} onChange={(e) => updatePositionTpSl(pos.id, "tp", e.target.value)} placeholder="3562.26" className="w-28 px-2 py-1 rounded bg-[#060911] border border-emerald-500/35 text-xs font-mono text-emerald-200 outline-none" />
+                                              </label>
+                                              <label className="flex items-center gap-1.5 text-rose-300">
+                                                <span>Stop loss</span>
+                                                <input type="text" inputMode="decimal" value={tpSlDrafts[pos.id]?.sl ?? ((pos as any).sl ?? "")} onChange={(e) => updatePositionTpSl(pos.id, "sl", e.target.value)} placeholder="3555.00" className="w-28 px-2 py-1 rounded bg-[#060911] border border-rose-500/35 text-xs font-mono text-rose-200 outline-none" />
+                                              </label>
+                                              <button
+                                                type="button"
+                                                onClick={() => applyPositionTpSl(pos.id)}
+                                                className="px-3 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 font-semibold cursor-pointer"
+                                              >
+                                                Modify
+                                              </button>
+                                            </div>
+                                          </td>
+                                        </tr>
+                                      )}
+                                    </React.Fragment>
+                                  );
+                                })}
                               </tbody>
                             </table>
                           </div>
+                        </div>
                         )
                       ) : (signalBottomTab as string) === "orders" ? (
                         pendingOrders.length === 0 ? (
