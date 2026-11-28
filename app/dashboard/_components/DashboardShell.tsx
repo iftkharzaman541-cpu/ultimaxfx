@@ -120,7 +120,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   // Institutional Order Ticket, Pending Limit Orders & Live Positions (strictly scoped to /dashboard/signals)
   const [orderType, setOrderType] = useState<"Market" | "Limit">("Market");
   const [marginMode, setMarginMode] = useState<"Cross" | "Isolated">("Cross");
-  const [leverage, setLeverage] = useState<number>(20);
+  const [leverage, setLeverage] = useState<number>(1);
 
   const [levDropdownOpen, setLevDropdownOpen] = useState<boolean>(false);
   const levDropdownRef = useRef<HTMLDivElement | null>(null);
@@ -142,8 +142,13 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [levDropdownOpen]);
-  const [orderAmount, setOrderAmount] = useState<string>("250");
+  const [orderAmount, setOrderAmount] = useState<string>("10.00");
   const [forexLot, setForexLot] = useState<string>("0.01");
+  useEffect(() => {
+    const lotNum = Math.max(0.01, Number(forexLot || 0.01));
+    const nextMargin = (lotNum * 1000).toFixed(2);
+    setOrderAmount((prev) => (prev === nextMargin ? prev : nextMargin));
+  }, [forexLot]);
   const [limitPrice, setLimitPrice] = useState<string>("");
   const [tpPrice, setTpPrice] = useState<string>("");
   const [slPrice, setSlPrice] = useState<string>("");
@@ -413,11 +418,27 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
           if (parsed && typeof parsed === "object") {
             if (Array.isArray(parsed.openPositions)) setOpenPositions(parsed.openPositions);
             if (Array.isArray(parsed.pendingOrders)) setPendingOrders(parsed.pendingOrders);
-            if (Array.isArray(parsed.tradeHistory)) setTradeHistory(parsed.tradeHistory);
+            try {
+              const resolvedUid = String(d?.user?.id || user?.id || "");
+              const lsKey = resolvedUid ? "ufx_trade_history_" + resolvedUid : "ufx_trade_history_guest";
+              const lsRaw = window.localStorage.getItem(lsKey) || window.localStorage.getItem("ufx_trade_history_guest");
+              const lsList = lsRaw ? JSON.parse(lsRaw) : [];
+              const dbList = Array.isArray(parsed.tradeHistory) ? parsed.tradeHistory : [];
+              const seen = new Set();
+              const merged = [...dbList, ...(Array.isArray(lsList) ? lsList : [])].filter((item) => {
+                const k = String(item?.id || item?.ticketCode || item?.closedAt || JSON.stringify(item));
+                if (seen.has(k)) return false;
+                seen.add(k);
+                return true;
+              });
+              if (merged.length > 0) setTradeHistory(merged);
+            } catch {
+              if (Array.isArray(parsed.tradeHistory)) setTradeHistory(parsed.tradeHistory);
+            }
             if (parsed.orderType === "Market" || parsed.orderType === "Limit") setOrderType(parsed.orderType);
             if (parsed.marginMode === "Cross" || parsed.marginMode === "Isolated") setMarginMode(parsed.marginMode);
-            if (typeof parsed.leverage === "number" && parsed.leverage > 0) setLeverage(parsed.leverage);
-            if (typeof parsed.orderAmount === "string" && parsed.orderAmount.trim()) setOrderAmount(parsed.orderAmount);
+            if (typeof parsed.leverage === "number" && parsed.leverage > 0) setLeverage(1);
+            setOrderAmount((Math.max(0.01, Number(forexLot || 0.01)) * 1000).toFixed(2));
           }
         } catch {}
         hydratedRef.current = true;
@@ -435,6 +456,15 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   // Persist Positions, Open Orders, History & Ticket prefs to PostgreSQL automatically
   useEffect(() => {
     if (!hydratedRef.current || !user?.id) return;
+    try {
+      const k = "ufx_trade_history_" + String(user.id);
+      if (tradeHistory.length > 0) {
+        window.localStorage.setItem(k, JSON.stringify(tradeHistory));
+      } else {
+        const existing = window.localStorage.getItem(k);
+        if (existing && JSON.parse(existing)?.length > 0) return;
+      }
+    } catch {}
     void fetch("/api/dashboard/action", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -453,7 +483,8 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
         },
       }),
     }).catch(() => {});
-  }, [user?.id, openPositions, pendingOrders, tradeHistory, orderType, marginMode, leverage, orderAmount]);
+  }, [user?.id, openPositions, pendingOrders, tradeHistory,
+          orderType, marginMode, leverage, orderAmount]);
 
 
   // Persist user's selected timeframe in PostgreSQL without mutating URL query string
@@ -2140,7 +2171,7 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
                   </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <button onClick={() => openFundWithPreset("500", "Standard Pool")} className="ufx-gold-btn py-3 rounded-xl text-sm">↓ Fund</button>
+                  <button onClick={() => openFundWithPreset("", "Standard Pool")} className="ufx-gold-btn py-3 rounded-xl text-sm">↓ Fund</button>
                   <button onClick={() => setWithdrawModal(true)} className="py-3 rounded-xl bg-[#111726] hover:bg-[#172035] border border-white/15 text-sm font-semibold text-white">↑ Withdraw</button>
                   <button onClick={() => setCompoundModal(true)} className="py-3 rounded-xl bg-[#17130C] hover:bg-[#231B0E] border border-[#F5A623]/40 text-sm font-semibold text-[#F5A623]">⇄ Compound</button>
                 </div>
@@ -2170,7 +2201,7 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
                         {user.ultimax_ai_enabled ? "Pause UltimaxAI" : "Activate UltimaxAI"}
                       </button>
                     ) : (
-                      <button onClick={() => openFundWithPreset("500", "Standard Pool")} className="px-4 py-2.5 rounded-xl bg-[#2A1D0D] border border-[#F5A623]/40 text-[#F5A623] font-bold text-xs">
+                      <button onClick={() => openFundWithPreset("", "Standard Pool")} className="px-4 py-2.5 rounded-xl bg-[#2A1D0D] border border-[#F5A623]/40 text-[#F5A623] font-bold text-xs">
                         Fund your pool first
                       </button>
                     )}
@@ -2260,7 +2291,7 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
                       <p className="text-base font-bold text-[#F5A623] mt-0.5">{capPercent}%</p>
                     </div>
                   </div>
-                  <button onClick={() => openFundWithPreset("500", "Standard Pool")} className="ufx-gold-btn px-5 py-2.5 rounded-xl text-xs">
+                  <button onClick={() => openFundWithPreset("", "Standard Pool")} className="ufx-gold-btn px-5 py-2.5 rounded-xl text-xs">
                     ↓ Fund your pool to start earning
                   </button>
                 </div>
@@ -2562,7 +2593,7 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
                     targetPrice: Number(parsedLimit.toFixed(2)),
                     margin: Number(marginNum.toFixed(2)),
                     leverage,
-                    sizeOz: Number(((marginNum * leverage) / parsedLimit).toFixed(4)),
+                    sizeOz: Number(Math.max(0.01, Number(forexLot || 0.01)).toFixed(2)),
                     tp: Number(tpPrice) > 0 ? Number(tpPrice) : undefined,
                     sl: Number(slPrice) > 0 ? Number(slPrice) : undefined,
                     createdAt: new Date().toTimeString().slice(0, 8),
@@ -2597,11 +2628,6 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
               };
               setOpenPositions((prev) => [pos, ...prev]);
               setSignalBottomTab("open");
-              setTradeNotice({
-                type: "ok",
-                text: `${side} ${pos.sizeOz.toFixed(3)} oz XAU/USD Filled @ $${pos.entryPrice.toFixed(2)} (${leverage}x)`,
-              });
-              setTimeout(() => setTradeNotice(null), 3500);
             };
 
             const handleCancelOrder = (ordId: string) => {
@@ -2760,8 +2786,7 @@ const handleClosePosition = (posId: string) => {
         }
       : prev
   );
-  setTradeHistory((prev) => [
-    {
+  const closedEntry = {
       id: target.id,
       side: target.side,
       entryPrice: target.entryPrice,
@@ -2773,9 +2798,36 @@ const handleClosePosition = (posId: string) => {
       closedAt: new Date().toLocaleTimeString(),
       tradingPoolAfter: engineOut.state.tradingPool,
       availableBalanceAfter: engineOut.state.availableBalance,
-    },
-    ...prev,
-  ]);
+    };
+    setTradeHistory((prev) => {
+      const nextHist = [closedEntry, ...prev.filter((h) => String(h?.id) !== String(closedEntry.id))];
+      try {
+        const uidStr = String((user as any)?.id || "");
+        window.localStorage.setItem("ufx_trade_history_guest", JSON.stringify(nextHist));
+        if (uidStr) window.localStorage.setItem("ufx_trade_history_" + uidStr, JSON.stringify(nextHist));
+      } catch {}
+      if ((user as any)?.id) {
+        void fetch("/api/dashboard/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            action: "save_dashboard_state",
+            userId: Number((user as any).id),
+            tradeState: {
+              openPositions: openPositions.filter((x) => x.id !== posId),
+              pendingOrders,
+              tradeHistory: nextHist,
+              orderType,
+              marginMode,
+              leverage: 1,
+              orderAmount: (Math.max(0.01, Number(forexLot || 0.01)) * 1000).toFixed(2),
+            },
+          }),
+        }).catch(() => {});
+      }
+      return nextHist;
+    });
 
   void (async () => {
   try {
@@ -3140,7 +3192,7 @@ const handleClosePosition = (posId: string) => {
                             <tr key={pos.id}>
                           <td className="py-2">
                             <span className={`px-1.5 py-0.5 rounded font-sans font-bold text-[10px] ${pos.side === "BUY" ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"}`}>
-                              {pos.side} {pos.leverage}x
+                              {pos.side}
                             </span>
                           </td>
                           <td className="py-2 text-white">{lotVal.toFixed(2)}</td>
@@ -3248,7 +3300,7 @@ const handleClosePosition = (posId: string) => {
                                   <tr key={ord.id}>
                                     <td className="py-2">
                                       <span className={`px-1.5 py-0.5 rounded font-sans font-bold text-[10px] ${ord.side === "BUY" ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"}`}>
-                                        {ord.side} LIMIT {ord.leverage}x
+                                        {ord.side} LIMIT
                                       </span>
                                     </td>
                                     <td className="py-2 text-[#F5A623] font-bold">${ord.targetPrice.toFixed(2)}</td>
@@ -3290,7 +3342,7 @@ const handleClosePosition = (posId: string) => {
                                 <tr key={h.id}>
                                   <td className="py-2">
                                     <span className={`px-1.5 py-0.5 rounded font-sans font-bold text-[10px] ${h.side === "BUY" ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"}`}>
-                                      {h.side} {h.leverage}x
+                                      {h.side}
                                     </span>
                                     {h.reason && (
                                       <span className="ml-1.5 px-1.5 py-0.5 rounded font-sans font-semibold text-[9px] bg-white/[0.06] text-slate-300">
@@ -3323,7 +3375,7 @@ const handleClosePosition = (posId: string) => {
                       const planName = String((user as any)?.plan || (user as any)?.account_plan || (user as any)?.tier || "standard").trim().toLowerCase();
                       const isStandardOrPrime = !planName || planName === "standard" || planName === "prime" || planName.includes("standard") || planName.includes("prime");
                       const sigBalance = Number(user?.trading_pool ?? 0);
-                      const hideTradingTicket = isStandardOrPrime && sigBalance < 20;
+                      const hideTradingTicket = false;
 
                       if (hideTradingTicket) {
                         return (
@@ -3499,7 +3551,7 @@ const handleClosePosition = (posId: string) => {
                         const planName = String((user as any)?.plan || (user as any)?.account_plan || (user as any)?.tier || "standard").trim().toLowerCase();
                         const isStandardOrPrime = !planName || planName === "standard" || planName === "prime" || planName.includes("standard") || planName.includes("prime");
                         const sigBalance = Number(user?.trading_pool ?? 0);
-                        if (isStandardOrPrime && sigBalance < 20) return null;
+                        
                         return (
                           <div className="grid grid-cols-2 gap-2.5 pt-1">
                             <button
@@ -3538,7 +3590,7 @@ const handleClosePosition = (posId: string) => {
                       const planName = String((user as any)?.plan || (user as any)?.account_plan || (user as any)?.tier || "standard").trim().toLowerCase();
                       const isStandardOrPrime = !planName || planName === "standard" || planName === "prime" || planName.includes("standard") || planName.includes("prime");
                       const sigBalance = Number(user?.trading_pool ?? 0);
-                      if (isStandardOrPrime && sigBalance < 20) return null;
+                      
                       return (
                     <div className="pt-3 border-t border-white/[0.07] space-y-2.5">
 {initialTab === "signals" && (Number(user?.trading_pool ?? 0) + Number(user?.withdrawable_balance ?? 0)) > 50 && (
@@ -4852,8 +4904,8 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
             const boostTiers = [
               {
                 tier: "STARTER",
-                amount: 500,
-                priceLabel: "$500.00",
+                amount: 0,
+                priceLabel: "Custom",
                 ctaLabel: "Fund $500.00",
                 dailySignals: "3 signals a day",
                 daysLabel: "For 3 days",
@@ -5067,7 +5119,7 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
                     <p className="text-4xl font-black text-white">${user.withdrawable_balance.toFixed(2)}</p>
                     <p className="text-xs text-slate-400">Trading Pool: <strong className="text-[#F5A623]">${user.trading_pool.toFixed(2)}</strong></p>
                     <div className="flex gap-3 pt-2">
-                      <button onClick={() => { setDepositNetwork("BEP20"); openFundWithPreset("500", "Manual USDT Deposit"); }} className="ufx-gold-btn px-5 py-2.5 rounded-xl text-xs cursor-pointer">↓ Start Trading</button>
+                      <button onClick={() => { setDepositNetwork("BEP20"); openFundWithPreset("", "Manual USDT Deposit"); }} className="ufx-gold-btn px-5 py-2.5 rounded-xl text-xs cursor-pointer">↓ Start Trading</button>
                       <button onClick={() => setWithdrawModal(true)} className="px-5 py-2.5 rounded-xl bg-[#111726] border border-white/15 text-xs font-semibold text-white cursor-pointer">↑ Withdraw</button>
                     </div>
                   </div>
@@ -6574,6 +6626,7 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
                   type="number"
                   min={50}
                   value={depositAmount}
+                  placeholder={`Min ${Number(gatewaySettings.min_deposit || 20).toFixed(2)}`}
                   onChange={(e) => setDepositAmount(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/15 text-sm font-mono text-white"
                 />
@@ -6592,9 +6645,9 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
 
             <button
               type="button"
-              disabled={submitting || Number(depositAmount) < 20 || !depositHash.trim()}
+              disabled={submitting || Number(depositAmount) < Number(gatewaySettings.min_deposit || 20) || !depositHash.trim()}
               onClick={() => {
-                if (Number(depositAmount) < 20 || !depositHash.trim()) {
+                if (Number(depositAmount) < Number(gatewaySettings.min_deposit || 20) || !depositHash.trim()) {
                   return notify("error", "Please enter a valid amount (min $50) and Transaction Hash.");
                 }
                 runAction(
@@ -6606,7 +6659,7 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
                   }
                 );
               }}
-              className={`ufx-gold-btn w-full py-3 rounded-xl text-xs ${(submitting || Number(depositAmount) < 20 || !depositHash.trim()) ? "opacity-45 cursor-not-allowed pointer-events-none" : ""}`}
+              className={`ufx-gold-btn w-full py-3 rounded-xl text-xs ${(submitting || Number(depositAmount) < Number(gatewaySettings.min_deposit || 20) || !depositHash.trim()) ? "opacity-45 cursor-not-allowed pointer-events-none" : ""}`}
             >
               {submitting ? "Depositing..." : "Deposit"}
             </button>

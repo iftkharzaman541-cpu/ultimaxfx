@@ -43,23 +43,8 @@ export default function AdminShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [data, setData] = useState<AdminPayload>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const cached = sessionStorage.getItem("ufx_admin_data_cache");
-        if (cached) return JSON.parse(cached);
-      } catch {}
-    }
-    return EMPTY_ADMIN_PAYLOAD;
-  });
-  const [loading, setLoading] = useState<boolean>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        return !sessionStorage.getItem("ufx_admin_data_cache");
-      } catch {}
-    }
-    return true;
-  });
+  const [data, setData] = useState<AdminPayload>(EMPTY_ADMIN_PAYLOAD);
+  const [loading, setLoading] = useState<boolean>(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [toast, setToast] = useState<{ type: "ok" | "err"; msg: string } | null>(null);
 
@@ -68,22 +53,8 @@ export default function AdminShell({
     setTimeout(() => setToast(null), 4000);
   }, []);
 
-  const [authChecked, setAuthChecked] = useState<boolean>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        return sessionStorage.getItem("ufx_admin_authed") === "1";
-      } catch {}
-    }
-    return false;
-  });
-  const [isAdminAuthed, setIsAdminAuthed] = useState<boolean>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        return sessionStorage.getItem("ufx_admin_authed") === "1";
-      } catch {}
-    }
-    return false;
-  });
+  const [authChecked, setAuthChecked] = useState<boolean>(false);
+  const [isAdminAuthed, setIsAdminAuthed] = useState<boolean>(false);
   const [adminEmail, setAdminEmail] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
@@ -100,10 +71,6 @@ export default function AdminShell({
         signal: controller.signal,
       });
       if (res.status === 401 || res.status === 403) {
-        try {
-          sessionStorage.removeItem("ufx_admin_authed");
-          sessionStorage.removeItem("ufx_admin_data_cache");
-        } catch {}
         setIsAdminAuthed(false);
         setAuthChecked(true);
         setLoading(false);
@@ -125,11 +92,7 @@ export default function AdminShell({
       setData(payload);
       setIsAdminAuthed(true);
       setAuthChecked(true);
-      try {
-        sessionStorage.setItem("ufx_admin_authed", "1");
-        sessionStorage.setItem("ufx_admin_data_cache", JSON.stringify(payload));
-      } catch {}
-    } catch {
+      } catch {
       if (!silent) notify("err", "Network timeout/error loading admin data.");
     } finally {
       clearTimeout(timer);
@@ -139,7 +102,7 @@ export default function AdminShell({
   }, [notify]);
 
   const checkAdminAuth = useCallback(async () => {
-    await refresh({ silent: Boolean(typeof window !== "undefined" && sessionStorage.getItem("ufx_admin_data_cache")) });
+    await refresh({ silent: false });
   }, [refresh]);
 
   useEffect(() => {
@@ -162,9 +125,6 @@ export default function AdminShell({
         setLoginError(json?.error || "Invalid admin credentials.");
         return;
       }
-      try {
-        sessionStorage.setItem("ufx_admin_authed", "1");
-      } catch {}
       setIsAdminAuthed(true);
       setAuthChecked(true);
       setAdminPassword("");
@@ -188,10 +148,6 @@ export default function AdminShell({
         cache: "no-store",
         credentials: "include",
       });
-    } catch {}
-    try {
-      sessionStorage.removeItem("ufx_admin_authed");
-      sessionStorage.removeItem("ufx_admin_data_cache");
     } catch {}
     setIsAdminAuthed(false);
     setAuthChecked(true);

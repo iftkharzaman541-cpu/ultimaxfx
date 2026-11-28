@@ -54,8 +54,27 @@ export default function AdminVerificationsView({
           </tr>
         </thead>
         <tbody className="divide-y divide-white/[0.06]">
-          {data.users.map((u: any) => {
-            const hasDocs = Boolean(u.kyc_front_image || u.kyc_back_image || u.kyc_doc_number);
+          {(() => {
+            const kycUsers = (data.users || []).filter((u: any) =>
+              Boolean(
+                u.kyc_front_image ||
+                  u.kyc_back_image ||
+                  u.kyc_doc_number ||
+                  u.kyc_doc_type ||
+                  u.kyc_status === "Pending"
+              )
+            );
+            if (kycUsers.length === 0) {
+              return (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-slate-500">
+                    No KYC verification requests submitted yet.
+                  </td>
+                </tr>
+              );
+            }
+            return kycUsers.map((u: any) => {
+              const hasDocs = Boolean(u.kyc_front_image || u.kyc_back_image || u.kyc_doc_number);
             return (
               <tr key={u.id}>
                 <td className="py-3.5 pr-3">
@@ -106,7 +125,8 @@ export default function AdminVerificationsView({
                 </td>
               </tr>
             );
-          })}
+            });
+          })()}
         </tbody>
       </table>
 
