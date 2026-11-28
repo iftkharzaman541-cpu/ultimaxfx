@@ -1633,7 +1633,7 @@ const prevSpotPriceRef = useRef<number | null>(null);
     { id: "app", label: "Get the App", icon: "⬇" },
   ];
 
-  const totalAssets = Number(user?.trading_pool || 0) + Math.max(0, Number(user?.withdrawable_balance || 0));
+  const totalAssets = Number((Number(user?.trading_pool || 0) + Math.max(0, Number(user?.withdrawable_balance || 0))).toFixed(2));
   const kycStepsDone = (user?.email_verified ? 1 : 0) + (user?.kyc_status === "Verified" ? 1 : 0);
   const capPercent = user && user.trading_pool > 0 ? Math.min(300, Math.round((user.total_earnings / user.trading_pool) * 100)) : 0;
   const referralUrl = `https://ultimaxfx.com/register?ref=${user?.referral_code || "UFX8842X"}`;
@@ -4162,21 +4162,63 @@ const handleClosePosition = (posId: string) => {
                           </div>
                         )
                       ) : dedupeTradeHistoryList(tradeHistory).length === 0 ? (
-                        <div className="py-7 text-center text-xs text-slate-400">No closed orders yet.</div>
+                        <div className="py-7 px-3 text-center text-xs text-slate-400">No closed orders yet.</div>
                       ) : (
-                        <div className="max-h-[420px] overflow-y-auto overflow-x-auto pr-1" style={{ maxHeight: "420px", overflowY: "auto" }}>
-                          <table className="w-full text-left text-[11px] font-mono">
-                            <thead className="sticky top-0 z-10 bg-[#0D121E]">
-                              <tr className="text-slate-400 border-b border-white/[0.06] font-sans">
-                                <th className="py-1.5">Side</th>
-                                <th className="py-1.5">Entry</th>
-                                <th className="py-1.5">Close</th>
-                                <th className="py-1.5">Realized PnL</th>
-                      <th className="py-1.5">Balance</th>
-                                <th className="py-1.5 text-right">Time</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-white/[0.05]">
+                        <div>
+                          <div className="sm:hidden space-y-2 max-h-[420px] overflow-y-auto pr-0.5">
+                            {dedupeTradeHistoryList(tradeHistory).map((h) => {
+                              const pnlNum = Number(h.pnl || 0);
+                              const isProfit = pnlNum >= 0;
+                              return (
+                                <div
+                                  key={h.id}
+                                  className="rounded-xl bg-[#090E1A] border border-white/[0.08] p-3 space-y-2 font-mono"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <span className={`px-2 py-0.5 rounded font-sans font-extrabold text-[10px] tracking-wide ${h.side === "BUY" ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30" : "bg-rose-500/15 text-rose-400 border border-rose-500/30"}`}>
+                                        {h.side}
+                                      </span>
+                                      <span className="text-[11px] text-slate-400 font-sans truncate">
+                                        {h.time}
+                                      </span>
+                                    </div>
+                                    <span className={`text-sm font-extrabold shrink-0 ${isProfit ? "text-emerald-400" : "text-rose-400"}`}>
+                                      {isProfit ? "+" : ""}${pnlNum.toFixed(2)}
+                                    </span>
+                                  </div>
+
+                                  <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-white/[0.06] text-[11px]">
+                                    <div>
+                                      <p className="text-[9px] uppercase tracking-wider text-slate-400 font-sans">Entry</p>
+                                      <p className="text-xs font-semibold text-slate-200 mt-0.5">${Number(h.entryPrice || 0).toFixed(2)}</p>
+                                    </div>
+                                    <div>
+                                      <p className="text-[9px] uppercase tracking-wider text-slate-400 font-sans">Close</p>
+                                      <p className="text-xs font-semibold text-white mt-0.5">${Number(h.closePrice || 0).toFixed(2)}</p>
+                                    </div>
+                                    <div className="text-right">
+                                      <p className="text-[9px] uppercase tracking-wider text-slate-400 font-sans">Balance</p>
+                                      <p className="text-xs font-semibold text-amber-300 mt-0.5">${Number(h.balanceAfter || 0).toFixed(2)}</p>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                          <div className="hidden sm:block max-h-[420px] overflow-y-auto overflow-x-auto pr-1" style={{ maxHeight: "420px", overflowY: "auto" }}>
+                            <table className="w-full text-left text-[11px] font-mono">
+                              <thead className="sticky top-0 z-10 bg-[#0D121E]">
+                                <tr className="text-slate-400 border-b border-white/[0.06] font-sans">
+                                  <th className="py-1.5">Side</th>
+                                  <th className="py-1.5">Entry</th>
+                                  <th className="py-1.5">Close</th>
+                                  <th className="py-1.5">Realized PnL</th>
+                                  <th className="py-1.5">Balance</th>
+                                  <th className="py-1.5 text-right">Time</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-white/[0.05]">
                               {dedupeTradeHistoryList(tradeHistory).map((h) => (
                                 <tr key={h.id}>
                                   <td className="py-2">
@@ -4216,7 +4258,8 @@ const handleClosePosition = (posId: string) => {
                                 </tr>
                               ))}
                             </tbody>
-                          </table>
+                            </table>
+                          </div>
                         </div>
                       )}
                     </div>
