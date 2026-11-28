@@ -3299,38 +3299,72 @@ const handleClosePosition = (posId: string) => {
 
                     {/* Bottom Positions / Pending Limit Orders / History Terminal */}
                     <div className="rounded-2xl bg-[#0B0F19] border border-white/[0.08] p-3.5 flex-1 flex flex-col">
-                      <div className="flex items-center justify-between border-b border-white/[0.08] pb-2 mb-2.5 text-xs font-bold">
-                        <div className="flex items-center gap-4">
-                          <button
-                            type="button"
-                            onClick={() => setSignalBottomTab("open")}
-                            className={signalBottomTab === "open" ? "text-[#F5A623] border-b-2 border-[#F5A623] pb-2 -mb-2.5 cursor-pointer" : "text-slate-400 hover:text-white cursor-pointer"}
-                          >
-                            Positions ({openPositions.length})
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setSignalBottomTab("orders" as any)}
-                            className={(signalBottomTab as string) === "orders" ? "text-[#F5A623] border-b-2 border-[#F5A623] pb-2 -mb-2.5 cursor-pointer" : "text-slate-400 hover:text-white cursor-pointer"}
-                          >
-                            Open Orders ({pendingOrders.length})
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setSignalBottomTab("history")}
-                            className={signalBottomTab === "history" ? "text-[#F5A623] border-b-2 border-[#F5A623] pb-2 -mb-2.5 cursor-pointer" : "text-slate-400 hover:text-white cursor-pointer"}
-                          >
-                            History ({tradeHistory.length})
-                          </button>
-                        </div>
-                        <span className="text-[11px] font-mono text-slate-400">Pair: XAU/USD</span>
-                      </div>
-
-                      {signalBottomTab === "open" ? (
-                        openPositions.length === 0 ? (
-                          <div className="py-7 text-center text-xs text-slate-400">
-                            No active positions. Place a <strong className="text-emerald-400">Buy / Long</strong> or <strong className="text-rose-400">Sell / Short</strong> order on the right.
+                      {/* Mobile Clean Segmented Tabs + Pair Pill */}
+                        <div className="sm:hidden pb-2.5 mb-2.5 border-b border-white/[0.08] space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold text-slate-400">Trade Activity</span>
+                            <span className="px-2 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-[10px] font-mono font-semibold text-slate-300">
+                              XAU/USD
+                            </span>
                           </div>
+                          <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#070B13] p-1 border border-white/[0.06] text-[11px] font-bold">
+                            <button
+                              type="button"
+                              onClick={() => setSignalBottomTab("open")}
+                              className={signalBottomTab === "open" ? "py-1.5 px-2 rounded-lg bg-[#F5A623] text-[#07090F] font-extrabold truncate cursor-pointer" : "py-1.5 px-2 rounded-lg text-slate-400 hover:text-white truncate cursor-pointer"}
+                            >
+                              Positions ({openPositions.length})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSignalBottomTab("orders" as any)}
+                              className={(signalBottomTab as string) === "orders" ? "py-1.5 px-2 rounded-lg bg-[#F5A623] text-[#07090F] font-extrabold truncate cursor-pointer" : "py-1.5 px-2 rounded-lg text-slate-400 hover:text-white truncate cursor-pointer"}
+                            >
+                              Orders ({pendingOrders.length})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSignalBottomTab("history")}
+                              className={signalBottomTab === "history" ? "py-1.5 px-2 rounded-lg bg-[#F5A623] text-[#07090F] font-extrabold truncate cursor-pointer" : "py-1.5 px-2 rounded-lg text-slate-400 hover:text-white truncate cursor-pointer"}
+                            >
+                              History ({tradeHistory.length})
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Desktop Tab Bar */}
+                        <div className="hidden sm:flex items-center justify-between border-b border-white/[0.08] pb-2 mb-2.5 text-xs font-bold">
+                          <div className="flex items-center gap-4">
+                            <button
+                              type="button"
+                              onClick={() => setSignalBottomTab("open")}
+                              className={signalBottomTab === "open" ? "text-[#F5A623] border-b-2 border-[#F5A623] pb-2 -mb-2.5 cursor-pointer" : "text-slate-400 hover:text-white cursor-pointer"}
+                            >
+                              Positions ({openPositions.length})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSignalBottomTab("orders" as any)}
+                              className={(signalBottomTab as string) === "orders" ? "text-[#F5A623] border-b-2 border-[#F5A623] pb-2 -mb-2.5 cursor-pointer" : "text-slate-400 hover:text-white cursor-pointer"}
+                            >
+                              Open Orders ({pendingOrders.length})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSignalBottomTab("history")}
+                              className={signalBottomTab === "history" ? "text-[#F5A623] border-b-2 border-[#F5A623] pb-2 -mb-2.5 cursor-pointer" : "text-slate-400 hover:text-white cursor-pointer"}
+                            >
+                              History ({tradeHistory.length})
+                            </button>
+                          </div>
+                          <span className="text-[11px] font-mono text-slate-400">Pair: XAU/USD</span>
+                        </div>
+
+                        {signalBottomTab === "open" ? (
+                          openPositions.length === 0 ? (
+                            <div className="py-7 px-3 text-center text-xs text-slate-400">
+                              No active positions. Place a <strong className="text-emerald-400">Buy / Long</strong> or <strong className="text-rose-400">Sell / Short</strong> order below.
+                            </div>
                         ) : (
                           <div className="max-h-[360px] overflow-y-auto pr-0.5">
                           {/* Mobile Professional Position Cards */}
