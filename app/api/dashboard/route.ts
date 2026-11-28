@@ -122,6 +122,8 @@ function defaultPayload() {
     referrals: [],
     tickets: [],
     locks: [],
+    readNotifIds: [],
+    dashboardState: null,
   };
 }
 
@@ -248,6 +250,25 @@ export async function GET(req: NextRequest) {
     };
     await releaseExpiredLocks(Number(u.id));
 
+    const stateRows = await safeQuery(
+      "SELECT signals_tf, last_shown_sig, trade_state_json FROM user_dashboard_state WHERE user_id = $1 LIMIT 1",
+      [u.id]
+    ).catch(async () => {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS user_dashboard_state (
+          user_id INTEGER PRIMARY KEY,
+          signals_tf VARCHAR(16) DEFAULT '1m',
+          last_shown_sig TEXT DEFAULT '',
+          trade_state_json TEXT DEFAULT '{}',
+          updated_at TIMESTAMP DEFAULT NOW()
+        )
+      `).catch(() => {});
+      return [];
+    });
+    const readNotifRows = await safeQuery(
+      "SELECT notif_id FROM ufx_read_notifications WHERE user_id = $1",
+      [u.id]
+    );
     const [txRows, refRows, l2Rows, l3Rows, ticketRows, lockRows] = await Promise.all([
       safeQuery("SELECT * FROM ufx_transactions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50", [u.id]),
       safeQuery('SELECT id, username, email, trading_pool, referral_code, referred_by, created_at FROM users WHERE referred_by = $1 ORDER BY created_at DESC', [refCode]),

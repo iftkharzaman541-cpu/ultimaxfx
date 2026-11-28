@@ -567,6 +567,32 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, readIds: cleanIds });
     }
 
+    if (action === "save_dashboard_state") {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS user_dashboard_state (
+          user_id INTEGER PRIMARY KEY,
+          signals_tf VARCHAR(16) DEFAULT '1m',
+          last_shown_sig TEXT DEFAULT '',
+          trade_state_json TEXT DEFAULT '{}',
+          updated_at TIMESTAMP DEFAULT NOW()
+        )
+      `);
+      const nextTf = payload?.signalsTf !== undefined ? String(payload.signalsTf || "1m") : null;
+      const nextLastSig = payload?.lastShownSig !== undefined ? String(payload.lastShownSig || "") : null;
+      const nextTradeJson = payload?.tradeState !== undefined ? JSON.stringify(payload.tradeState) : null;
+      await pool.query(
+        `INSERT INTO user_dashboard_state (user_id, signals_tf, last_shown_sig, trade_state_json, updated_at)
+         VALUES ($1, COALESCE($2, '1m'), COALESCE($3, ''), COALESCE($4, '{}'), NOW())
+         ON CONFLICT (user_id) DO UPDATE SET
+           signals_tf = COALESCE($2, user_dashboard_state.signals_tf),
+           last_shown_sig = COALESCE($3, user_dashboard_state.last_shown_sig),
+           trade_state_json = COALESCE($4, user_dashboard_state.trade_state_json),
+           updated_at = NOW()`,
+        [userId, nextTf, nextLastSig, nextTradeJson]
+      );
+      return NextResponse.json({ ok: true });
+    }
+
     if (action === "update_notifications") {
       await pool.query("UPDATE users SET notify_email = $1, notify_payout = $2, notify_referral = $3 WHERE id = $4", [Boolean(payload?.notify_email), Boolean(payload?.notify_payout), Boolean(payload?.notify_referral), userId]);
       return NextResponse.json({ ok: true, message: "Preferences saved." });

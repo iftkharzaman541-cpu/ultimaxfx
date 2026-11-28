@@ -388,32 +388,61 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
     return () => clearInterval(timer);
   }, [openPositions, user]);
 
-  // Restore saved Positions, Open Orders, History & Ticket prefs on mount / user load
+  // Restore saved Positions, Open Orders, History & Ticket prefs from PostgreSQL via /api/dashboard
   useEffect(() => {
-    try {
-      if (typeof window === "undefined") return;
-      const raw = window.localStorage.getItem(tradeStorageKey);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed.openPositions)) setOpenPositions(parsed.openPositions);
-        if (Array.isArray(parsed.pendingOrders)) setPendingOrders(parsed.pendingOrders);
-        if (Array.isArray(parsed.tradeHistory)) setTradeHistory(parsed.tradeHistory);
-        if (parsed.orderType === "Market" || parsed.orderType === "Limit") setOrderType(parsed.orderType);
-        if (parsed.marginMode === "Cross" || parsed.marginMode === "Isolated") setMarginMode(parsed.marginMode);
-        if (typeof parsed.leverage === "number" && parsed.leverage > 0) setLeverage(parsed.leverage);
-        if (typeof parsed.orderAmount === "string" && parsed.orderAmount.trim()) setOrderAmount(parsed.orderAmount);
-      }
-      hydratedRef.current = true;
-    } catch {}
-  }, [tradeStorageKey]);
+    let active = true;
+    fetch("/api/dashboard", { cache: "no-store", credentials: "include" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!active) return;
+        const ds = d?.dashboardState || null;
+        if (ds?.signals_tf && typeof ds.signals_tf === "string") {
+          setSignalTimeframe(ds.signals_tf);
+        }
+        if (typeof ds?.last_shown_sig === "string") {
+          ufxPushTokenRef.current = ds.last_shown_sig;
+          setUfxPushToken(ds.last_shown_sig);
+        }
+        if (Array.isArray(d?.readNotifIds)) {
+          const ids = d.readNotifIds.map((x: unknown) => String(x || "")).filter(Boolean);
+          readNotifRef.current = ids;
+          setReadNotifIds(ids);
+        }
+        try {
+          const parsed = ds?.trade_state_json ? JSON.parse(ds.trade_state_json) : null;
+          if (parsed && typeof parsed === "object") {
+            if (Array.isArray(parsed.openPositions)) setOpenPositions(parsed.openPositions);
+            if (Array.isArray(parsed.pendingOrders)) setPendingOrders(parsed.pendingOrders);
+            if (Array.isArray(parsed.tradeHistory)) setTradeHistory(parsed.tradeHistory);
+            if (parsed.orderType === "Market" || parsed.orderType === "Limit") setOrderType(parsed.orderType);
+            if (parsed.marginMode === "Cross" || parsed.marginMode === "Isolated") setMarginMode(parsed.marginMode);
+            if (typeof parsed.leverage === "number" && parsed.leverage > 0) setLeverage(parsed.leverage);
+            if (typeof parsed.orderAmount === "string" && parsed.orderAmount.trim()) setOrderAmount(parsed.orderAmount);
+          }
+        } catch {}
+        hydratedRef.current = true;
+        setNotifsHydrated(true);
+      })
+      .catch(() => {
+        hydratedRef.current = true;
+        setNotifsHydrated(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
 
-  // Save Positions, Open Orders, History & Ticket prefs automatically whenever they change
+  // Persist Positions, Open Orders, History & Ticket prefs to PostgreSQL automatically
   useEffect(() => {
-    try {
-      if (typeof window === "undefined" || !hydratedRef.current) return;
-      window.localStorage.setItem(
-        tradeStorageKey,
-        JSON.stringify({
+    if (!hydratedRef.current || !user?.id) return;
+    void fetch("/api/dashboard/action", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        action: "save_dashboard_state",
+        userId: Number(user.id),
+        tradeState: {
           openPositions,
           pendingOrders,
           tradeHistory,
@@ -421,25 +450,36 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
           marginMode,
           leverage,
           orderAmount,
-        })
-      );
-    } catch {}
-  }, [tradeStorageKey, openPositions, pendingOrders, tradeHistory, orderType, marginMode, leverage, orderAmount]);
+        },
+      }),
+    }).catch(() => {});
+  }, [user?.id, openPositions, pendingOrders, tradeHistory, orderType, marginMode, leverage, orderAmount]);
 
 
-  // Persist user's selected timeframe in localStorage without mutating URL query string
+  // Persist user's selected timeframe in PostgreSQL without mutating URL query string
   useEffect(() => {
     try {
       if (typeof window !== "undefined") {
-        window.localStorage.setItem("ufx_signals_tf", signalTimeframe);
         const url = new URL(window.location.href);
         if (url.searchParams.has("tf")) {
           url.searchParams.delete("tf");
           window.history.replaceState({}, "", url.toString());
         }
       }
+      if (hydratedRef.current && user?.id) {
+        void fetch("/api/dashboard/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            action: "save_dashboard_state",
+            userId: Number(user.id),
+            signalsTf: signalTimeframe,
+          }),
+        }).catch(() => {});
+      }
     } catch {}
-  }, [signalTimeframe]);
+  }, [signalTimeframe, user?.id]);
 
   const totalPoolBalance = Number(user?.trading_pool || 0) + Number(user?.withdrawable_balance || 0);
   const isPrimePlan = totalPoolBalance >= 1000;
@@ -1021,10 +1061,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
             setTimeout(() => setToast(null), 5000);
           }
           let lsReadIds: string[] = [];
-          try {
-            const rawLs = JSON.parse(window.localStorage.getItem("ufx_read_notif_ids") || "[]");
-            if (Array.isArray(rawLs)) lsReadIds = rawLs.map(String).filter(Boolean);
-          } catch {}
+          
           const readSet = new Set<string>([
             ...readNotifRef.current,
             ...lsReadIds,
@@ -1164,14 +1201,6 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   const [notifsHydrated, setNotifsHydrated] = useState(false);
 
   useEffect(() => {
-    try {
-      window.localStorage.removeItem("ufx_notifications_list");
-      const savedIdsRaw = JSON.parse(window.localStorage.getItem("ufx_read_notif_ids") || "[]");
-      const parsedIds = Array.isArray(savedIdsRaw)
-        ? savedIdsRaw.map((x: unknown) => String(x || "")).filter(Boolean)
-        : [];
-      setReadNotifIds(parsedIds);
-    } catch {}
     setNotifsHydrated(true);
   }, []);
 
@@ -1179,11 +1208,6 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
     const merged = Array.from(new Set([...readNotifRef.current, ...idsToAdd.filter(Boolean)]));
     readNotifRef.current = merged;
     setReadNotifIds(merged);
-    try {
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem("ufx_read_notif_ids", JSON.stringify(merged));
-      }
-    } catch {}
     return merged;
   };
 
@@ -1379,15 +1403,8 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
     let alive = true;
     const syncCtrl = async () => {
       try {
-        let localTimes: string[] = [];
-        try {
-          const rawLocal = JSON.parse(window.localStorage.getItem("ufx_custom_pkt_signal_times") || "null");
-          if (Array.isArray(rawLocal)) {
-            localTimes = rawLocal.map((x: unknown) => String(x || "").trim()).filter(Boolean);
-          }
-        } catch {}
-
-        const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimeframe || "1m"), {
+        const localTimes: string[] = [];
+const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimeframe || "1m"), {
           cache: "no-store",
           credentials: "include",
         });
@@ -1434,33 +1451,23 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
           const nKey = `ufx_sig_${side}-${entryPrice}-${tgt}-${slVal}`;
           const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
           let lastShownSig = ufxPushTokenRef.current;
-          if (!lastShownSig) {
-            try {
-              lastShownSig = window.localStorage.getItem("ufx_last_shown_sig") || "";
-              if (lastShownSig) ufxPushTokenRef.current = lastShownSig;
-            } catch {}
-          }
+          
           if (!isShowActive) {
             if (ufxPushTokenRef.current) {
               ufxPushTokenRef.current = "";
               setUfxPushToken("");
-              try { window.localStorage.removeItem("ufx_last_shown_sig"); } catch {}
+              if (user?.id) { void fetch("/api/dashboard/action", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ action: "save_dashboard_state", userId: Number(user.id), lastShownSig: "" }) }).catch(() => {}); }
             }
           } else if (nKey && nKey !== lastShownSig) {
             ufxPushTokenRef.current = nKey;
             setUfxPushToken(nKey);
-            try { window.localStorage.setItem("ufx_last_shown_sig", nKey); } catch {}
+            if (user?.id) { void fetch("/api/dashboard/action", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ action: "save_dashboard_state", userId: Number(user.id), lastShownSig: nKey }) }).catch(() => {}); }
             const notifTitle = `📡 ${side} Signal Active`;
             const notifBody = `XAU/USD ${side}${entryPrice > 0 ? ` @ ${entryPrice.toFixed(2)}` : ""}${tgt > 0 ? ` | TP ${tgt.toFixed(2)}` : ""}${slVal > 0 ? ` | SL ${slVal.toFixed(2)}` : ""}. Open Signals to trade.`;
             setToast({ type: "success", text: `${notifTitle}: ${notifBody}` });
             setTimeout(() => setToast(null), 5000);
             let alreadyRead = readNotifRef.current.includes(nKey);
-            try {
-              const rawLs = JSON.parse(window.localStorage.getItem("ufx_read_notif_ids") || "[]");
-              if (Array.isArray(rawLs) && rawLs.map(String).includes(nKey)) {
-                alreadyRead = true;
-              }
-            } catch {}
+            
             setNotificationsList((prev: DashboardNotif[]) => {
               const list = Array.isArray(prev) ? prev : [];
               const existing = list.find((item) => item.id === nKey);

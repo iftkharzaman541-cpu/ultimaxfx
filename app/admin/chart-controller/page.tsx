@@ -5,8 +5,6 @@ import AdminShell from "../../../components/admin/AdminShell";
 import AdminChartControllerView from "../../../components/admin/AdminChartControllerView";
 
 
-const STORAGE_KEY = "ufx_custom_pkt_signal_times";
-
 export default function Page() {
   const [saving, setSaving] = useState(false);
   const [settingWait, setSettingWait] = useState(false);
@@ -17,15 +15,6 @@ export default function Page() {
 
   useEffect(() => {
     let active = true;
-    try {
-      const cached = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "null");
-      if (Array.isArray(cached)) {
-        setSigTime1(String(cached[0] || ""));
-        setSigTime2(String(cached[1] || ""));
-        setSigTime3(String(cached[2] || ""));
-      }
-    } catch {}
-
     fetch("/api/admin/chart-controller", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
@@ -39,10 +28,7 @@ export default function Page() {
             setSigTime1(t1);
             setSigTime2(t2);
             setSigTime3(t3);
-            try {
-              window.localStorage.setItem(STORAGE_KEY, JSON.stringify([t1, t2, t3]));
-            } catch {}
-          }
+            }
         } catch {}
       })
       .catch(() => {});
@@ -78,9 +64,6 @@ export default function Page() {
     setSaving(true);
     setMsg("");
     const times = [sigTime1, sigTime2, sigTime3];
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(times));
-    } catch {}
     try {
       const res = await fetch("/api/admin/chart-controller", {
         method: "POST",
