@@ -122,6 +122,8 @@ function defaultPayload() {
     referrals: [],
     tickets: [],
     locks: [],
+      closedTrades: [],
+      openTrades: [],
     readNotifIds: [],
     dashboardState: null,
   };
@@ -453,6 +455,74 @@ export async function GET(req: NextRequest) {
         return items.slice(0, 20);
       })(),
       locks: lockRows,
+      openTrades: await (async () => {
+        try {
+          const oRes = await pool.query(
+            `SELECT id, ticket_code, client_trade_id, symbol, side, lot_size, entry_price, tp, sl, created_at
+             FROM trades
+             WHERE user_id = $1 AND UPPER(COALESCE(status, '')) = 'OPEN'
+             ORDER BY created_at DESC
+             LIMIT 100`,
+            [u.id]
+          );
+          return (oRes.rows || []).map((r: any) => {
+            const lot = Math.max(0.01, Number(r.lot_size || 0.01));
+            return {
+              id: String(r.client_trade_id || r.ticket_code || r.id),
+              side: String(r.side || "BUY").toUpperCase() === "SELL" ? "SELL" : "BUY",
+              entryPrice: Number(r.entry_price || 0),
+              margin: Number((lot * 1000).toFixed(2)),
+              leverage: 1,
+              sizeOz: lot,
+              lotSize: lot,
+              tp: r.tp != null && Number(r.tp) > 0 ? Number(r.tp) : undefined,
+              sl: r.sl != null && Number(r.sl) > 0 ? Number(r.sl) : undefined,
+              openedAt: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+            };
+          });
+        } catch {
+          return [];
+        }
+      })(),
+      closedTrades: await (async () => {
+        try {
+          const tRes = await pool.query(
+            `SELECT id, ticket_code, client_trade_id, symbol, side, lot_size, entry_price, exit_price, pnl, close_reason, trading_pool_after, available_balance_after, created_at, closed_at
+             FROM trades
+             WHERE user_id = $1 AND UPPER(COALESCE(status, '')) = 'CLOSED'
+             ORDER BY COALESCE(closed_at, updated_at, created_at) DESC
+             LIMIT 200`,
+            [u.id]
+          );
+          return (tRes.rows || []).map((r: any) => {
+            const lot = Math.max(0.01, Number(r.lot_size || 0.01));
+            const margin = Number((lot * 1000).toFixed(2));
+            const pnl = Number(r.pnl || 0);
+            const roe = margin > 0 ? Number(((pnl / margin) * 100).toFixed(2)) : 0;
+            return {
+              id: String(r.client_trade_id || r.ticket_code || r.id),
+              dbId: r.id,
+              ticketCode: r.ticket_code || String(r.id),
+              pair: r.symbol || "XAU/USD",
+              symbol: r.symbol || "XAU/USD",
+              side: String(r.side || "BUY").toUpperCase() === "SELL" ? "SELL" : "BUY",
+              lot,
+              entryPrice: Number(r.entry_price || 0),
+              exitPrice: Number(r.exit_price || 0),
+              margin,
+              leverage: 1,
+              pnl,
+              roe,
+              reason: r.close_reason || "Closed",
+              closedAt: r.closed_at ? new Date(r.closed_at).toISOString() : (r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString()),
+              tradingPoolAfter: r.trading_pool_after != null ? Number(r.trading_pool_after) : undefined,
+              availableBalanceAfter: r.available_balance_after != null ? Number(r.available_balance_after) : undefined,
+            };
+          });
+        } catch {
+          return [];
+        }
+      })(),
       activeBoost: await (async () => {
         try {
           const bRes = await pool.query(

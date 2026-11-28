@@ -101,6 +101,10 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   const [marketCategory, setMarketCategory] = useState<"Forex" | "Indices" | "Stocks" | "Crypto">("Forex");
   const [marketTimeframe, setMarketTimeframe] = useState("1Y");
   const [signalTimeframe, setSignalTimeframe] = useState("1H");
+  const [prefLang, setPrefLang] = useState("English");
+  const [notifyEmailState, setNotifyEmailState] = useState(true);
+  const [notifyPayoutState, setNotifyPayoutState] = useState(true);
+  const [notifyRefState, setNotifyRefState] = useState(true);
   const [signalBottomTab, setSignalBottomTab] = useState<"open" | "history">("open");
   const [goldData, setGoldData] = useState<{
     price: number;
@@ -250,25 +254,14 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
 
   const syncedPosSigRef = useRef<Record<string, string>>({});
   const adminClosedHandledRef = useRef<Set<string>>(new Set());
+  const closingIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     const uId = Number((user as any)?.id || 0);
     const uEmail = String((user as any)?.email || "");
     if (!uId && !uEmail) return;
     const activeIds = new Set(openPositions.map((p) => String(p.id)));
-    if (hydratedRef.current) {
-      void fetch("/api/admin/trades", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          action: "reconcile_open",
-          userId: uId,
-          email: uEmail,
-          activeClientTradeIds: Array.from(activeIds),
-        }),
-      }).catch(() => {});
-    }
+    // Cross-device safe: closing is handled explicitly via /api/trades/close
     for (const k of Object.keys(syncedPosSigRef.current)) {
       if (!activeIds.has(k)) delete syncedPosSigRef.current[k];
     }
@@ -420,8 +413,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
             if (Array.isArray(parsed.pendingOrders)) setPendingOrders(parsed.pendingOrders);
             try {
               const resolvedUid = String(d?.user?.id || user?.id || "");
-              const lsKey = resolvedUid ? "ufx_trade_history_" + resolvedUid : "ufx_trade_history_guest";
-              const lsRaw = window.localStorage.getItem(lsKey) || window.localStorage.getItem("ufx_trade_history_guest");
+              const lsRaw = null;
               const lsList = lsRaw ? JSON.parse(lsRaw) : [];
               const dbList = Array.isArray(parsed.tradeHistory) ? parsed.tradeHistory : [];
               const seen = new Set();
@@ -438,6 +430,13 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
             if (parsed.orderType === "Market" || parsed.orderType === "Limit") setOrderType(parsed.orderType);
             if (parsed.marginMode === "Cross" || parsed.marginMode === "Isolated") setMarginMode(parsed.marginMode);
             if (typeof parsed.leverage === "number" && parsed.leverage > 0) setLeverage(1);
+            if (typeof parsed.marketTimeframe === "string" && parsed.marketTimeframe) setMarketTimeframe(parsed.marketTimeframe);
+            if (typeof parsed.prefLang === "string" && parsed.prefLang) setPrefLang(parsed.prefLang);
+            if (typeof parsed.notifyEmailState === "boolean") setNotifyEmailState(parsed.notifyEmailState);
+            if (typeof parsed.notifyPayoutState === "boolean") setNotifyPayoutState(parsed.notifyPayoutState);
+            if (typeof parsed.notifyRefState === "boolean") setNotifyRefState(parsed.notifyRefState);
+            if (typeof parsed.showTelegramBanner === "boolean") setShowTelegramBanner(parsed.showTelegramBanner);
+            if (typeof parsed.show2FABanner === "boolean") setShow2FABanner(parsed.show2FABanner);
             setOrderAmount((Math.max(0.01, Number(forexLot || 0.01)) * 1000).toFixed(2));
           }
         } catch {}
@@ -457,12 +456,8 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   useEffect(() => {
     if (!hydratedRef.current || !user?.id) return;
     try {
-      const k = "ufx_trade_history_" + String(user.id);
       if (tradeHistory.length > 0) {
-        window.localStorage.setItem(k, JSON.stringify(tradeHistory));
       } else {
-        const existing = window.localStorage.getItem(k);
-        if (existing && JSON.parse(existing)?.length > 0) return;
       }
     } catch {}
     void fetch("/api/dashboard/action", {
@@ -480,12 +475,19 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
           marginMode,
           leverage,
           orderAmount,
+          marketTimeframe,
+          prefLang,
+          notifyEmailState,
+          notifyPayoutState,
+          notifyRefState,
+          showTelegramBanner,
+          show2FABanner,
         },
       }),
     }).catch(() => {});
   }, [user?.id, openPositions, pendingOrders, tradeHistory,
-          orderType, marginMode, leverage, orderAmount]);
-
+          orderType, marginMode, leverage, orderAmount,
+          marketTimeframe, prefLang, notifyEmailState, notifyPayoutState, notifyRefState, showTelegramBanner, show2FABanner]);
 
   // Persist user's selected timeframe in PostgreSQL without mutating URL query string
   useEffect(() => {
@@ -1034,16 +1036,65 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   const [newEmailInput, setNewEmailInput] = useState("");
   const [emailChangeCodeSent, setEmailChangeCodeSent] = useState(false);
   const [emailChangeCode, setEmailChangeCode] = useState("");
-  const [prefLang, setPrefLang] = useState("English");
-  const [notifyEmailState, setNotifyEmailState] = useState(true);
-  const [notifyPayoutState, setNotifyPayoutState] = useState(true);
-  const [notifyRefState, setNotifyRefState] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
   const notify = (type: "success" | "error", text: string) => {
     setToast({ type, text });
     setTimeout(() => setToast(null), 4500);
   };
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let ws: WebSocket | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let syncTimer: ReturnType<typeof setTimeout> | null = null;
+    let closed = false;
+    const uid = String((user as any)?.id || (user as any)?.userId || "").trim();
+
+    const triggerSync = () => {
+      if (syncTimer) clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => {
+        void loadDashboard({ silent: true });
+      }, 250);
+    };
+
+    const connect = () => {
+      if (closed) return;
+      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const url = `${proto}//${window.location.host}/ws-sync`;
+      try {
+        ws = new WebSocket(url);
+      } catch {
+        reconnectTimer = setTimeout(connect, 2000);
+        return;
+      }
+      ws.onopen = () => {
+        if (uid && ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "auth", userId: uid }));
+        }
+      };
+      ws.onmessage = (ev) => {
+        try {
+          const data = JSON.parse(String(ev.data || "{}"));
+          if (data?.type === "db_sync") triggerSync();
+        } catch {}
+      };
+      ws.onclose = () => {
+        if (!closed) reconnectTimer = setTimeout(connect, 2000);
+      };
+      ws.onerror = () => {
+        try { ws?.close(); } catch {}
+      };
+    };
+
+    connect();
+    return () => {
+      closed = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (syncTimer) clearTimeout(syncTimer);
+      try { ws?.close(); } catch {}
+    };
+  }, [(user as any)?.id, (user as any)?.userId]);
 
   const loadDashboard = async (opts: { silent?: boolean } = {}) => {
     const silent = Boolean(opts.silent);
@@ -1069,6 +1120,39 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
       setReferrals(data.referrals || []);
       setTickets(data.tickets || []);
       setLocks(data.locks || []);
+      try {
+        const parsedState = data?.dashboardState?.trade_state_json ? JSON.parse(data.dashboardState.trade_state_json) : null;
+        if (parsedState && Array.isArray(parsedState.pendingOrders)) {
+          setPendingOrders((prev) => {
+            const nextStr = JSON.stringify(parsedState.pendingOrders);
+            return JSON.stringify(prev) === nextStr ? prev : parsedState.pendingOrders;
+          });
+        }
+        const dbOpen = Array.isArray(data?.openTrades) ? data.openTrades : null;
+        const stateOpen = parsedState && Array.isArray(parsedState.openPositions) ? parsedState.openPositions : null;
+        const sourceOpen = dbOpen !== null ? dbOpen : stateOpen;
+        if (sourceOpen !== null) {
+          const filteredOpen = sourceOpen.filter((p: any) => !adminClosedHandledRef.current.has(String(p?.id || "")) && !closingIdsRef.current.has(String(p?.id || "")));
+          setOpenPositions((prev) => {
+            const nextStr = JSON.stringify(filteredOpen);
+            return JSON.stringify(prev) === nextStr ? prev : filteredOpen;
+          });
+        }
+      } catch {}
+      if (Array.isArray(data.closedTrades)) {
+        setTradeHistory((prev) => {
+          const map = new Map<string, any>();
+          for (const item of data.closedTrades) {
+            const k = String(item?.id || item?.ticketCode || item?.dbId || "");
+            if (k) map.set(k, item);
+          }
+          for (const item of Array.isArray(prev) ? prev : []) {
+            const k = String(item?.id || (item as any)?.ticketCode || "");
+            if (k && !map.has(k)) map.set(k, item);
+          }
+          return Array.from(map.values());
+        });
+      }
       const incomingNotifs = Array.isArray(data.notifications) ? data.notifications : [];
       if (typeof window !== "undefined") {
         const normalizedNotifs: DashboardNotif[] = incomingNotifs
@@ -1385,7 +1469,6 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
     return typeMatch && statusMatch;
   });
 
-  
   const [liveSignalActive, setLiveSignalActive] = useState<boolean>(false);
   const [liveSignalBroadcast, setLiveSignalBroadcast] = useState<{
     active: boolean;
@@ -1501,13 +1584,11 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
             
             setNotificationsList((prev: DashboardNotif[]) => {
               const list = Array.isArray(prev) ? prev : [];
-              const existing = list.find((item) => item.id === nKey);
-              const isRead = alreadyRead || (existing ? existing.unread === false : false);
               const filtered = list.filter((item) => item.id !== nKey);
               return [
                 {
                   id: nKey,
-                  unread: !isRead,
+                  unread: !alreadyRead,
                   title: notifTitle,
                   body: notifBody,
                 },
@@ -1548,8 +1629,7 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
   }, [signalTimeframe]);
 
   if (loading || !user) {
-  
-  
+
     return (
       <div className="min-h-screen bg-[#07090F] flex flex-col items-center justify-center text-white">
         <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#F5A623] to-[#C87D0A] flex items-center justify-center shadow-[0_0_35px_rgba(245,166,35,0.45)] animate-pulse mb-4">
@@ -2721,7 +2801,9 @@ const closePositionAtPrice = (posId: string, exitPriceOverride: number, reasonTe
     tradeMeta: { tradeId: target.id, symbol: "XAUUSD", side: target.side },
   });
 
-  setOpenPositions((prev) => prev.filter((x) => x.id !== posId));
+  closingIdsRef.current.add(String(posId));
+  closingIdsRef.current.add(String(target.id));
+  setOpenPositions((prev) => prev.filter((x) => String(x.id) !== String(posId) && String(x.id) !== String(target.id)));
   setEditingTpSlId((cur) => (cur === posId ? null : cur));
   setUser((prev: any) =>
     prev
@@ -2803,8 +2885,6 @@ const handleClosePosition = (posId: string) => {
       const nextHist = [closedEntry, ...prev.filter((h) => String(h?.id) !== String(closedEntry.id))];
       try {
         const uidStr = String((user as any)?.id || "");
-        window.localStorage.setItem("ufx_trade_history_guest", JSON.stringify(nextHist));
-        if (uidStr) window.localStorage.setItem("ufx_trade_history_" + uidStr, JSON.stringify(nextHist));
       } catch {}
       if ((user as any)?.id) {
         void fetch("/api/dashboard/action", {
@@ -2838,6 +2918,8 @@ const handleClosePosition = (posId: string) => {
         userId: Number((user as any)?.id || 0),
         email: String((user as any)?.email || ""),
         clientTradeId: String(target.id),
+        ticketCode: String((target as any).ticketCode || target.id),
+        tradeId: Number((target as any).dbId || 0) || undefined,
         reason: "User Closed",
         symbol: "XAUUSD",
         side: target.side,
@@ -2848,6 +2930,11 @@ const handleClosePosition = (posId: string) => {
       }),
     });
     const data = await res.json();
+    if (res.ok && data?.ok) {
+      void loadDashboard({ silent: true });
+    } else if (!res.ok) {
+      notify("error", String(data?.error || "Failed to close trade"));
+    }
     if (res.ok && data?.ok && data?.balances) {
       setUser((prev: any) =>
         prev
@@ -6579,7 +6666,6 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
               </div>
             ) : (
               <>
-
 
             <div className="grid grid-cols-2 gap-2.5">
               <button

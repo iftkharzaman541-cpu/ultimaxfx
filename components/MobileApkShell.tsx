@@ -1,5 +1,4 @@
 "use client";
-
 import React, { useState, useEffect } from "react";
 import {
   Home,
@@ -17,12 +16,12 @@ import {
 export function MobileAutoApkPopup() {
   const [open, setOpen] = useState(false);
 
+  const [dismissed, setDismissed] = useState(false);
   useEffect(() => {
     const isMobile = window.innerWidth < 768;
     const isStandalone =
       window.matchMedia("(display-mode: standalone)").matches ||
       (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
-    const dismissed = sessionStorage.getItem("ultimaxfx_apk_dismissed") === "1";
 
     if (isMobile && !isStandalone && !dismissed) {
       const timer = setTimeout(() => setOpen(true), 600);
@@ -31,7 +30,6 @@ export function MobileAutoApkPopup() {
   }, []);
 
   const handleClose = () => {
-    sessionStorage.setItem("ultimaxfx_apk_dismissed", "1");
     setOpen(false);
   };
 

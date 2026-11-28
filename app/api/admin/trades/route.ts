@@ -486,11 +486,11 @@ export async function POST(req: NextRequest) {
     const clientTradeId = String(body?.clientTradeId || "").trim();
     const symbol = String(body?.symbol || "XAUUSD").trim() || "XAUUSD";
     const side = String(body?.side || "BUY").toUpperCase() === "SELL" ? "SELL" : "BUY";
-    const lotSize = Math.max(0.01, Number(body?.lotSize || 0.01));
-    const entryPrice = Number(body?.entryPrice || 0);
-    const markPrice = Number(body?.markPrice || 0);
-    const margin = Number(body?.margin || 0);
-    const leverage = Number(body?.leverage || 1);
+    const lotSize = Number.isFinite(Number(body?.lotSize)) && Number(body?.lotSize) > 0 ? Number(body.lotSize) : 0.01;
+    const entryPrice = Number.isFinite(Number(body?.entryPrice)) ? Number(body.entryPrice) : 0;
+    const markPrice = Number.isFinite(Number(body?.markPrice)) ? Number(body.markPrice) : 0;
+    const margin = Number.isFinite(Number(body?.margin)) ? Number(body.margin) : 0;
+    const leverage = Math.max(1, Math.round(Number.isFinite(Number(body?.leverage)) && Number(body?.leverage) > 0 ? Number(body.leverage) : 1));
     const tp = body?.tp === "" || body?.tp === null || body?.tp === undefined ? null : Number(body.tp);
     const sl = body?.sl === "" || body?.sl === null || body?.sl === undefined ? null : Number(body.sl);
 

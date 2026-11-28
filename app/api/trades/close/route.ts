@@ -5,16 +5,17 @@ const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
 export async function POST(req: NextRequest) {
   const client = await pool.connect();
+  let step = "init";
   try {
     const body = await req.json();
-    const tradeId = Number(body?.tradeId || 0);
+    const rawTradeId = Number(body?.tradeId); const tradeId = Number.isInteger(rawTradeId) && rawTradeId > 0 ? rawTradeId : 0;
     const clientTradeId = String(body?.clientTradeId || "").trim();
     const closeReason = String(body?.reason || "User Closed").trim() || "User Closed";
-    let userId = Number(body?.userId || 0);
+    let userId = Math.max(0, Math.round(Number(body?.userId) || 0));
     const realizedPnl = Number(body?.realizedPnl);
-    const exitPrice = Number(body?.exitPrice || 0);
-    const entryPrice = Number(body?.entryPrice || exitPrice || 0);
-    const lotSize = Number(body?.lotSize || 0.01);
+    const exitPrice = Number.isFinite(Number(body?.exitPrice)) ? Number(body.exitPrice) : 0;
+    const entryPrice = Number.isFinite(Number(body?.entryPrice)) && Number(body?.entryPrice) > 0 ? Number(body.entryPrice) : exitPrice;
+    const lotSize = Number.isFinite(Number(body?.lotSize)) && Number(body?.lotSize) > 0 ? Number(body.lotSize) : 0.01;
 
     if (!Number.isFinite(realizedPnl)) {
       return NextResponse.json(
@@ -46,6 +47,13 @@ export async function POST(req: NextRequest) {
     await client.query(`ALTER TABLE trades ADD COLUMN IF NOT EXISTS client_trade_id VARCHAR(120)`).catch(() => {});
     await client.query(`ALTER TABLE trades ADD COLUMN IF NOT EXISTS close_reason VARCHAR(64)`).catch(() => {});
     await client.query(`ALTER TABLE trades ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW()`).catch(() => {});
+    await client.query(`ALTER TABLE trades ALTER COLUMN lot_size TYPE NUMERIC(12,4) USING COALESCE(lot_size::numeric, 0.01)`).catch(() => {});
+    await client.query(`ALTER TABLE trades ALTER COLUMN entry_price TYPE NUMERIC(14,4) USING COALESCE(entry_price::numeric, 0)`).catch(() => {});
+    await client.query(`ALTER TABLE trades ALTER COLUMN exit_price TYPE NUMERIC(14,4) USING COALESCE(exit_price::numeric, 0)`).catch(() => {});
+    await client.query(`ALTER TABLE trades ALTER COLUMN pnl TYPE NUMERIC(14,4) USING COALESCE(pnl::numeric, 0)`).catch(() => {});
+    await client.query(`ALTER TABLE trades ALTER COLUMN trading_pool_after TYPE NUMERIC(14,4) USING COALESCE(trading_pool_after::numeric, 0)`).catch(() => {});
+    await client.query(`ALTER TABLE trades ALTER COLUMN available_balance_after TYPE NUMERIC(14,4) USING COALESCE(available_balance_after::numeric, 0)`).catch(() => {});
+    await client.query(`ALTER TABLE trades ALTER COLUMN pool_target_after TYPE NUMERIC(14,4) USING COALESCE(pool_target_after::numeric, 0)`).catch(() => {});
     await client.query("BEGIN");
 
     if (!userId) {
@@ -118,7 +126,7 @@ export async function POST(req: NextRequest) {
     const ticketCode = `UFX-TKT-${Date.now().toString(36).toUpperCase()}-${userId}-${Math.floor(100 + Math.random() * 900)}`;
 
     let updatedCount = 0;
-    if (tradeId > 0) {
+    step = "upd_by_id"; if (tradeId > 0) {
       const updRes = await client.query(
         `UPDATE trades
          SET status = 'CLOSED',
@@ -147,22 +155,22 @@ export async function POST(req: NextRequest) {
       );
       updatedCount = updRes.rowCount ?? 0;
     }
-    if (updatedCount === 0 && clientTradeId) {
+    step = "upd_by_client_id"; if (updatedCount === 0 && clientTradeId) {
       const byClientId = await client.query(
         `UPDATE trades
          SET status = 'CLOSED',
              close_reason = $1,
              ticket_code = COALESCE(NULLIF(ticket_code, ''), $2),
-             lot_size = CASE WHEN $3 > 0 THEN $3 ELSE lot_size END,
-             entry_price = CASE WHEN $4 > 0 THEN $4 ELSE entry_price END,
-             exit_price = CASE WHEN $5 > 0 THEN $5 ELSE exit_price END,
-             pnl = $6,
-             trading_pool_after = $7,
-             available_balance_after = $8,
-             pool_target_after = $9,
+             lot_size = CASE WHEN $3::numeric > 0 THEN $3::numeric ELSE lot_size END,
+             entry_price = CASE WHEN $4::numeric > 0 THEN $4::numeric ELSE entry_price END,
+             exit_price = CASE WHEN $5::numeric > 0 THEN $5::numeric ELSE exit_price END,
+             pnl = $6::numeric,
+             trading_pool_after = $7::numeric,
+             available_balance_after = $8::numeric,
+             pool_target_after = $9::numeric,
              updated_at = NOW(),
              closed_at = NOW()
-         WHERE user_id = $10 AND client_trade_id = $11 AND UPPER(status) = 'OPEN'`,
+         WHERE user_id = $10::integer AND UPPER(COALESCE(status, '')) = 'OPEN' AND (client_trade_id = $11::text OR ticket_code = $11::text OR CAST(id AS TEXT) = $11::text)`,
         [
           closeReason,
           ticketCode,
@@ -179,7 +187,7 @@ export async function POST(req: NextRequest) {
       );
       updatedCount = byClientId.rowCount ?? 0;
     }
-    if (updatedCount === 0) {
+    step = "upd_by_open_match"; if (updatedCount === 0) {
       const byOpenMatch = await client.query(
         `UPDATE trades
          SET status = 'CLOSED',
@@ -213,7 +221,7 @@ export async function POST(req: NextRequest) {
       );
       updatedCount = byOpenMatch.rowCount ?? 0;
     }
-    if (updatedCount === 0) {
+    step = "insert_closed"; if (updatedCount === 0) {
       await client.query(
         `INSERT INTO trades
            (user_id, client_trade_id, symbol, side, lot_size, entry_price, exit_price, status, close_reason, pnl, trading_pool_after, available_balance_after, pool_target_after, ticket_code, created_at, updated_at, closed_at)
@@ -255,7 +263,7 @@ export async function POST(req: NextRequest) {
   } catch (err: any) {
     await client.query("ROLLBACK");
     return NextResponse.json(
-      { ok: false, error: err?.message || "Trade close failed" },
+      { ok: false, error: `[${step}] ${err?.message || "Trade close failed"}` },
       { status: 500 }
     );
   } finally {
