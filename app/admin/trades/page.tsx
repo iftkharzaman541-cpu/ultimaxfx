@@ -92,11 +92,14 @@ export default function AdminTradesPage() {
     setBusyId(trade.id);
     const prevOpen = openTrades;
     const prevClosed = closedTrades;
-    const exitPx = marketPrice > 0 ? marketPrice : Number(trade.entry_price || 0);
+    const isCloseSell = String(trade.side || "BUY").toUpperCase() === "SELL";
+    const exitPx = marketPrice > 0
+      ? Number((isCloseSell ? marketPrice + 0.25 : marketPrice - 0.25).toFixed(2))
+      : Number(trade.entry_price || 0);
     const diff = String(trade.side || "BUY").toUpperCase() === "SELL"
       ? Number(trade.entry_price || exitPx) - exitPx
       : exitPx - Number(trade.entry_price || exitPx);
-    const estPnl = Math.round(diff * Math.max(0.01, Number(trade.lot_size || 0.01)) * 100) / 100;
+    const estPnl = Number((diff * (Math.max(0.01, Number(trade.lot_size || 0.01)) / 0.01)).toFixed(2));
 
     // Optimistic instant move from Open to Closed
     setOpenTrades((curr) => curr.filter((x) => x.id !== trade.id));
@@ -149,7 +152,15 @@ export default function AdminTradesPage() {
   const renderTradeRow = (t: TradeRecord, isOpen: boolean, notify: (ty: "ok" | "err", m: string) => void) => {
     const sideUpper = String(t.side || "BUY").toUpperCase();
     const isSell = sideUpper === "SELL";
-    const pnlVal = isOpen ? Number(t.live_pnl ?? 0) : Number(t.pnl ?? 0);
+    const lotVal = Math.max(0.01, Number(t.lot_size || 0.01));
+    const entryPx = Number(t.entry_price || 0);
+    const sideMark = marketPrice > 100
+      ? Number((isSell ? marketPrice + 0.25 : marketPrice - 0.25).toFixed(2))
+      : 0;
+    const computedLivePnl = isOpen && sideMark > 100 && entryPx > 0
+      ? Number(((isSell ? entryPx - sideMark : sideMark - entryPx) * (lotVal / 0.01)).toFixed(2))
+      : Number(t.live_pnl ?? 0);
+    const pnlVal = isOpen ? computedLivePnl : Number(t.pnl ?? 0);
     const pnlPositive = pnlVal >= 0;
 
     return (
@@ -180,7 +191,7 @@ export default function AdminTradesPage() {
         </td>
         <td className="py-3 px-3 text-xs font-mono text-slate-200">
           {isOpen
-            ? (marketPrice > 0 ? marketPrice.toFixed(2) : "—")
+            ? (sideMark > 0 ? sideMark.toFixed(2) : "—")
             : Number(t.exit_price || 0).toFixed(2)}
         </td>
         <td className={`py-3 px-3 text-xs font-mono font-bold ${pnlPositive ? "text-emerald-400" : "text-rose-400"}`}>

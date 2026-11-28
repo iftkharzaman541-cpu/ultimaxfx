@@ -49,24 +49,40 @@ async function ensureTradesSchema(pool: ReturnType<typeof getPool>) {
   `).catch(() => {});
 }
 
-async function getCurrentGoldPrice(pool: ReturnType<typeof getPool>): Promise<number> {
+async function getCurrentGoldPrice(pool: ReturnType<typeof getPool>, req?: NextRequest): Promise<number> {
+  // 1) First fetch exact same /api/market/gold price that user dashboard chart uses
+  try {
+    const origin = req?.nextUrl?.origin || "http://127.0.0.1:3000";
+    const r = await fetch(origin + "/api/market/gold?tf=1m", { cache: "no-store" });
+    if (r.ok) {
+      const j = await r.json();
+      const livePx = Number(j?.price || 0);
+      if (Number.isFinite(livePx) && livePx > 100) return Number(livePx.toFixed(2));
+    }
+  } catch {}
   try {
     const res = await pool.query(
       `SELECT COALESCE(NULLIF(live_signal_price, 0), NULLIF(target_price, 0), NULLIF(start_price, 0), 3612.43)::float AS px
        FROM ufx_gold_chart_control ORDER BY id DESC LIMIT 1`
     );
     const dbPx = Number(res.rows?.[0]?.px || 0);
-    if (Number.isFinite(dbPx) && dbPx > 100) return dbPx;
+    if (Number.isFinite(dbPx) && dbPx > 100) return Number(dbPx.toFixed(2));
   } catch {}
   return 3612.43;
+}
+
+function getSideMarkPrice(side: string, baseChartPrice: number): number {
+  const isSell = String(side || "BUY").toUpperCase() === "SELL";
+  const mark = isSell ? baseChartPrice + 0.25 : baseChartPrice - 0.25;
+  return Number(mark.toFixed(2));
 }
 
 function calcPnl(side: string, entryPrice: number, exitPrice: number, lotSize: number): number {
   const diff = String(side || "BUY").toUpperCase() === "SELL"
     ? entryPrice - exitPrice
     : exitPrice - entryPrice;
-  const oz = Math.max(0.01, Number(lotSize || 0.01));
-  return Math.round(diff * oz * 100) / 100;
+  const lotVal = Math.max(0.01, Number(lotSize || 0.01));
+  return Number((diff * (lotVal / 0.01)).toFixed(2));
 }
 
 export async function GET(req: NextRequest) {
@@ -113,18 +129,18 @@ export async function GET(req: NextRequest) {
       LIMIT 300
     `);
 
-    const fallbackPrice = await getCurrentGoldPrice(pool);
-    const latestMarkRow = (rowsRes.rows || []).find((r: any) => Number(r.last_mark_price || 0) > 100);
-    const marketPrice = latestMarkRow ? Number(latestMarkRow.last_mark_price) : fallbackPrice;
+    const marketPrice = await getCurrentGoldPrice(pool, req);
 
     let allTrades = (rowsRes.rows || []).map((r: any) => {
       const isOpen = String(r.status || "").toUpperCase() === "OPEN";
+      const sideMark = isOpen ? getSideMarkPrice(r.side, marketPrice) : Number(r.exit_price || marketPrice);
       const livePnl = isOpen
-        ? calcPnl(r.side, Number(r.entry_price || marketPrice), marketPrice, Number(r.lot_size || 0.01))
+        ? calcPnl(r.side, Number(r.entry_price || sideMark), sideMark, Number(r.lot_size || 0.01))
         : Number(r.pnl || 0);
       return {
         ...r,
         status: isOpen ? "OPEN" : "CLOSED",
+        current_mark: sideMark,
         live_pnl: livePnl,
       };
     });

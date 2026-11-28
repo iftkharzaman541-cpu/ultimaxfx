@@ -3340,7 +3340,6 @@ const handleClosePosition = (posId: string) => {
                                   <th className="py-1.5">Size</th>
                                   <th className="py-1.5">Entry</th>
                                   <th className="py-1.5">Mark</th>
-                                  <th className="py-1.5">Margin</th>
                                   <th className="py-1.5">Unrealized PnL</th>
                                   <th className="py-1.5 text-right">Action</th>
                                 </tr>
@@ -3367,9 +3366,8 @@ const handleClosePosition = (posId: string) => {
                           <td className="py-2 text-white">{lotVal.toFixed(2)}</td>
                           <td className="py-2 text-slate-300">${pos.entryPrice.toFixed(2)}</td>
                           <td className="py-2 text-white">${markP.toFixed(2)}</td>
-                          <td className="py-2 text-slate-300">${pos.margin.toFixed(2)}</td>
                           <td className={`py-2 font-bold ${pnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                            {pnl >= 0 ? "+" : ""}${pnl.toFixed(2)} ({roe >= 0 ? "+" : ""}{roe}%)
+                            {pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}
                           </td>
                           <td className="py-2 text-right whitespace-nowrap">
                             {(Number((pos as any).tp) > 0 || Number((pos as any).sl) > 0) && (
@@ -3513,21 +3511,36 @@ const handleClosePosition = (posId: string) => {
                                     <span className={`px-1.5 py-0.5 rounded font-sans font-bold text-[10px] ${h.side === "BUY" ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"}`}>
                                       {h.side}
                                     </span>
-                                    {h.reason && (
-                                      <span className="ml-1.5 px-1.5 py-0.5 rounded font-sans font-semibold text-[9px] bg-white/[0.06] text-slate-300">
-                                        {h.reason}
-                                      </span>
-                                    )}
                                   </td>
                                   <td className="py-2 text-slate-300">${h.entryPrice.toFixed(2)}</td>
                                   <td className="py-2 text-white">${h.exitPrice.toFixed(2)}</td>
                                   <td className={`py-2 font-bold ${h.pnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                                    {h.pnl >= 0 ? "+" : ""}${h.pnl.toFixed(2)} ({h.roe >= 0 ? "+" : ""}{h.roe}%)
+                                    {h.pnl >= 0 ? "+" : ""}${h.pnl.toFixed(2)}
                                   </td>
                                   <td className="py-2 font-semibold text-[#F5A623]">
                         ${(Number((h as any).tradingPoolAfter ?? (user as any)?.trading_pool ?? 0) + Number((h as any).availableBalanceAfter ?? (user as any)?.withdrawable_balance ?? 0)).toFixed(2)}
                       </td>
-                      <td className="py-2 text-right text-slate-400">{h.closedAt}</td>
+                      <td className="py-2 text-right text-slate-400 whitespace-nowrap">
+  {(() => {
+    const raw = String(h.closedAt || "").trim();
+    if (!raw) return "—";
+    const parsed = new Date(raw);
+    if (!Number.isNaN(parsed.getTime())) {
+      const datePart = parsed.toLocaleDateString([], {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
+      const timePart = parsed.toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      });
+      return `${datePart}, ${timePart}`;
+    }
+    return raw;
+  })()}
+</td>
                                 </tr>
                               ))}
                             </tbody>
