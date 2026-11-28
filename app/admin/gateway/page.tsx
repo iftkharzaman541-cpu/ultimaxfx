@@ -10,6 +10,8 @@ interface GatewayForm {
   min_withdrawal: string;
   deposit_off_message: string;
   withdrawal_off_message: string;
+  manual_address_bep20: string;
+  manual_address_trc20: string;
 }
 
 export default function AdminGatewaySettingsPage() {
@@ -20,6 +22,8 @@ export default function AdminGatewaySettingsPage() {
     min_withdrawal: "20",
     deposit_off_message: "Temporarily deposit off",
     withdrawal_off_message: "Temporarily withdrawal off",
+    manual_address_bep20: "0x8A9F4c7129E0B3e5C4a9F881D740E392C7B5A120",
+    manual_address_trc20: "TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE",
   });
   const [saving, setSaving] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -33,6 +37,8 @@ export default function AdminGatewaySettingsPage() {
       min_withdrawal: String(Number(s.min_withdrawal ?? 20)),
       deposit_off_message: String(s.deposit_off_message || "Temporarily deposit off"),
       withdrawal_off_message: String(s.withdrawal_off_message || "Temporarily withdrawal off"),
+      manual_address_bep20: String(s.manual_address_bep20 || "0x8A9F4c7129E0B3e5C4a9F881D740E392C7B5A120"),
+      manual_address_trc20: String(s.manual_address_trc20 || "TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE"),
     });
   };
 
@@ -52,6 +58,41 @@ export default function AdminGatewaySettingsPage() {
       active = false;
     };
   }, []);
+
+  const saveAddressesOnly = async (notify: (t: "ok" | "err", m: string) => void) => {
+    setSaving(true);
+    try {
+      const res = await fetch("/api/admin/gateway", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        credentials: "include",
+        body: JSON.stringify({
+          deposit_enabled: form.deposit_enabled,
+          withdrawal_enabled: form.withdrawal_enabled,
+          min_deposit: Number(form.min_deposit) || 20,
+          min_withdrawal: Number(form.min_withdrawal) || 20,
+          deposit_off_message: form.deposit_off_message,
+          withdrawal_off_message: form.withdrawal_off_message,
+          manual_address_bep20: form.manual_address_bep20.trim(),
+          manual_address_trc20: form.manual_address_trc20.trim(),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        notify("err", json?.error || "Failed to save payment addresses.");
+        return;
+      }
+      if (json?.settings) {
+        syncFromSettings(json.settings);
+      }
+      notify("ok", "Manual payment addresses saved & live on user deposit.");
+    } catch {
+      notify("err", "Network error while saving payment addresses.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent, notify: (t: "ok" | "err", m: string) => void) => {
     e.preventDefault();
@@ -80,6 +121,8 @@ export default function AdminGatewaySettingsPage() {
           min_withdrawal: minWdNum,
           deposit_off_message: form.deposit_off_message,
           withdrawal_off_message: form.withdrawal_off_message,
+          manual_address_bep20: form.manual_address_bep20.trim(),
+          manual_address_trc20: form.manual_address_trc20.trim(),
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -229,6 +272,75 @@ export default function AdminGatewaySettingsPage() {
                   className="w-full rounded-xl bg-[#07090F] border border-white/15 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#F5A623]"
                 />
               </div>
+            </div>
+          </div>
+
+          {/* Manual Payment Method Addresses */}
+          <div className="rounded-2xl bg-[#0D121E] border border-[#F5A623]/25 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/10">
+              <div>
+                <h3 className="text-base font-extrabold text-white">Manual Payment Method Addresses</h3>
+                <p className="text-xs text-slate-400">
+                  Update the USDT deposit wallet addresses shown to users on the manual deposit screen.
+                </p>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-bold text-emerald-300">
+                  Live on User Deposit
+                </span>
+                <button
+                  type="button"
+                  disabled={saving || !loaded}
+                  onClick={() => void saveAddressesOnly(notify)}
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#F5A623] to-[#D9820B] text-[#07090F] font-extrabold text-xs hover:opacity-95 disabled:opacity-50 cursor-pointer transition-all"
+                >
+                  {saving ? "Saving..." : "Save Addresses"}
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-300">
+                  USDT (BEP20 - BNB Smart Chain) Address
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={form.manual_address_bep20}
+                  onChange={(e) => setForm((p) => ({ ...p, manual_address_bep20: e.target.value }))}
+                  placeholder="0x..."
+                  className="w-full rounded-xl bg-[#07090F] border border-white/15 px-3.5 py-2.5 text-xs md:text-sm font-mono text-[#F5A623] focus:outline-none focus:border-[#F5A623]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-300">
+                  USDT (TRC20 - Tron Network) Address
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={form.manual_address_trc20}
+                  onChange={(e) => setForm((p) => ({ ...p, manual_address_trc20: e.target.value }))}
+                  placeholder="T..."
+                  className="w-full rounded-xl bg-[#07090F] border border-white/15 px-3.5 py-2.5 text-xs md:text-sm font-mono text-[#F5A623] focus:outline-none focus:border-[#F5A623]"
+                />
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#07090F] border border-white/10 p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2 text-[11px]">
+              <div className="space-y-1 min-w-0">
+                <p className="text-slate-400">
+                  Active BEP20: <span className="font-mono text-emerald-300 break-all">{form.manual_address_bep20}</span>
+                </p>
+                <p className="text-slate-400">
+                  Active TRC20: <span className="font-mono text-emerald-300 break-all">{form.manual_address_trc20}</span>
+                </p>
+              </div>
+              <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                Synced with User Deposit
+              </span>
             </div>
           </div>
         </form>

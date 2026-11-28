@@ -10,6 +10,8 @@ const DEFAULTS = {
   min_withdrawal: 20,
   deposit_off_message: "Temporarily deposit off",
   withdrawal_off_message: "Temporarily withdrawal off",
+  manual_address_bep20: "0x8A9F4c7129E0B3e5C4a9F881D740E392C7B5A120",
+  manual_address_trc20: "TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE",
 };
 
 let gwTableReady = false;
@@ -29,6 +31,8 @@ export async function ensureGatewayTable() {
       updated_at TIMESTAMP DEFAULT NOW()
     )
   `);
+  await pool.query(`ALTER TABLE ufx_gateway_settings ADD COLUMN IF NOT EXISTS manual_address_bep20 TEXT NOT NULL DEFAULT '0x8A9F4c7129E0B3e5C4a9F881D740E392C7B5A120'`);
+  await pool.query(`ALTER TABLE ufx_gateway_settings ADD COLUMN IF NOT EXISTS manual_address_trc20 TEXT NOT NULL DEFAULT 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE'`);
   await pool.query(
     `INSERT INTO ufx_gateway_settings
       (id, deposit_enabled, withdrawal_enabled, min_deposit, min_withdrawal, deposit_off_message, withdrawal_off_message)
@@ -40,9 +44,7 @@ export async function ensureGatewayTable() {
 
 export async function getGatewaySettings(forceRefresh = false) {
   const now = Date.now();
-  if (!forceRefresh && gwCache && gwCache.expiresAt > now) {
-    return gwCache.data;
-  }
+  
   try {
     await ensureGatewayTable();
     const res = await pool.query("SELECT * FROM ufx_gateway_settings WHERE id = 1 LIMIT 1");
@@ -56,6 +58,8 @@ export async function getGatewaySettings(forceRefresh = false) {
           min_withdrawal: Number(row.min_withdrawal ?? 20),
           deposit_off_message: String(row.deposit_off_message || "Temporarily deposit off"),
           withdrawal_off_message: String(row.withdrawal_off_message || "Temporarily withdrawal off"),
+          manual_address_bep20: String(row.manual_address_bep20 || DEFAULTS.manual_address_bep20),
+          manual_address_trc20: String(row.manual_address_trc20 || DEFAULTS.manual_address_trc20),
         };
     gwCache = { data: parsed, expiresAt: now + 5000 };
     return parsed;
@@ -93,6 +97,8 @@ export async function POST(req: NextRequest) {
     const minWithdrawal = Number(body?.min_withdrawal);
     const depositOffMsg = String(body?.deposit_off_message || "Temporarily deposit off").trim() || "Temporarily deposit off";
     const withdrawalOffMsg = String(body?.withdrawal_off_message || "Temporarily withdrawal off").trim() || "Temporarily withdrawal off";
+    const manualAddressBep20 = String(body?.manual_address_bep20 ?? "").trim() || DEFAULTS.manual_address_bep20;
+    const manualAddressTrc20 = String(body?.manual_address_trc20 ?? "").trim() || DEFAULTS.manual_address_trc20;
 
     if (!Number.isFinite(minDeposit) || minDeposit < 0) {
       return jsonNoStore({ error: "Enter a valid minimum deposit amount." }, 400);
@@ -109,10 +115,12 @@ export async function POST(req: NextRequest) {
            min_withdrawal = $4,
            deposit_off_message = $5,
            withdrawal_off_message = $6,
+           manual_address_bep20 = $7,
+           manual_address_trc20 = $8,
            updated_at = NOW()
        WHERE id = 1
        RETURNING *`,
-      [depositEnabled, withdrawalEnabled, minDeposit, minWithdrawal, depositOffMsg, withdrawalOffMsg]
+      [depositEnabled, withdrawalEnabled, minDeposit, minWithdrawal, depositOffMsg, withdrawalOffMsg, manualAddressBep20, manualAddressTrc20]
     );
 
     const row = res.rows?.[0];
@@ -123,6 +131,8 @@ export async function POST(req: NextRequest) {
       min_withdrawal: Number(row?.min_withdrawal ?? minWithdrawal),
       deposit_off_message: String(row?.deposit_off_message || depositOffMsg),
       withdrawal_off_message: String(row?.withdrawal_off_message || withdrawalOffMsg),
+      manual_address_bep20: String(row?.manual_address_bep20 || manualAddressBep20),
+      manual_address_trc20: String(row?.manual_address_trc20 || manualAddressTrc20),
     };
     gwCache = { data: nextSettings, expiresAt: Date.now() + 5000 };
 
