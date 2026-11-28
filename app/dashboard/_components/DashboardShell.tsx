@@ -3250,9 +3250,9 @@ const handleClosePosition = (posId: string) => {
 
                   {/* Center: Crisp SVG Candlestick Chart + Positions / Pending Orders / History Table */}
                   <div className="xl:col-span-6 flex flex-col gap-3.5">
-                    <div className="rounded-2xl bg-[#0B0F19] border border-white/[0.08] p-3.5 space-y-2.5">
-                      <div className="flex items-center justify-between flex-wrap gap-2 pb-2 border-b border-white/[0.07]">
-                        <div className="flex items-center gap-1">
+                    <div className="rounded-2xl bg-[#0B0F19] border border-white/[0.08] overflow-hidden p-0 sm:p-3.5 space-y-0 sm:space-y-2.5">
+                      <div className="flex items-center justify-between flex-wrap gap-1.5 px-2.5 py-2 sm:px-0 sm:py-0 sm:pb-2 border-b border-white/[0.07]">
+                        <div className="flex items-center justify-between sm:justify-start w-full sm:w-auto gap-1">
                           {["1m", "15m", "1H", "4H", "1D", "1W"].map((tf) => (
                             <button
                               key={tf}
@@ -3265,7 +3265,7 @@ const handleClosePosition = (posId: string) => {
                           ))}
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-mono">
+                        <div className="hidden sm:flex flex-wrap items-center gap-2.5 text-[11px] font-mono">
                           <span className="px-1.5 py-0.5 rounded bg-white/[0.04] text-slate-300">{activeCandle.t}</span>
                           <span className="text-slate-400">O <strong className="text-white">{activeCandle.o.toFixed(2)}</strong></span>
                           <span className="text-slate-400">H <strong className="text-emerald-400">{activeCandle.h.toFixed(2)}</strong></span>
@@ -3274,14 +3274,121 @@ const handleClosePosition = (posId: string) => {
                         </div>
                       </div>
 
-                      <div className="relative rounded-xl bg-[#070A12] border border-white/[0.06] overflow-hidden">
+                      <div className="relative rounded-none sm:rounded-xl bg-[#070A12] border-0 sm:border sm:border-white/[0.06] overflow-hidden leading-none">
                         <svg
                           viewBox={`0 0 ${W} ${H}`}
-                          className="w-full h-[310px] block select-none cursor-crosshair"
+                          className="hidden sm:block w-full h-[310px] select-none cursor-crosshair"
                           onMouseLeave={() => setHoverIdx(null)}
                         >
                           <defs>
                             <linearGradient id="ufxGoldArea" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stopColor="#F5A623" stopOpacity="0.14" />
+                              <stop offset="100%" stopColor="#F5A623" stopOpacity="0.0" />
+                            </linearGradient>
+                          </defs>
+
+                          {[0, 0.25, 0.5, 0.75, 1].map((g, i) => {
+                            const y = padT + g * plotH;
+                            const val = maxP - spanP * g;
+                            return (
+                              <g key={i}>
+                                <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
+                                <text x={W - padR + 8} y={y + 3.5} fill="#64748B" fontSize="10" fontFamily="monospace">
+                                  {val.toFixed(2)}
+                                </text>
+                              </g>
+                            );
+                          })}
+
+                          <line x1={W - padR} y1={0} x2={W - padR} y2={H - 22} stroke="rgba(255,255,255,0.07)" strokeWidth="1" />
+                          <line x1={0} y1={H - 22} x2={W} y2={H - 22} stroke="rgba(255,255,255,0.07)" strokeWidth="1" />
+
+                          {areaPoints && <polygon points={areaPoints} fill="url(#ufxGoldArea)" />}
+                          {emaPoints.length > 1 && (
+                            <polyline
+                              fill="none"
+                              stroke="#F5A623"
+                              strokeOpacity="0.45"
+                              strokeWidth="1.4"
+                              points={emaPoints.join(" ")}
+                            />
+                          )}
+
+                          {pendingOrders.map((ord) => {
+                            if (ord.targetPrice < minP || ord.targetPrice > maxP) return null;
+                            const oy = priceToY(ord.targetPrice);
+                            const col = ord.side === "BUY" ? "#10B981" : "#F43F5E";
+                            return (
+                              <g key={ord.id}>
+                                <line x1={padL} y1={oy} x2={W - padR} y2={oy} stroke={col} strokeWidth="1" strokeDasharray="3 3" />
+                                <rect x={padL + 6} y={oy - 8} width={118} height={16} rx="3" fill={col} />
+                                <text x={padL + 12} y={oy + 3} fill="#07090F" fontSize="9" fontWeight="bold" fontFamily="monospace">
+                                  {ord.side} LMT {ord.targetPrice.toFixed(2)}
+                                </text>
+                              </g>
+                            );
+                          })}
+
+                          {displayList.map((c, idx) => {
+                            const bull = c.c >= c.o;
+                            const color = bull ? "#10B981" : "#F43F5E";
+                            const cx = padL + idx * slotW + slotW / 2;
+                            const candleW = Math.max(4, Math.min(11, slotW * 0.62));
+                            const yHigh = priceToY(c.h);
+                            const yLow = priceToY(c.l);
+                            const yTop = priceToY(Math.max(c.o, c.c));
+                            const rawH = priceToY(Math.min(c.o, c.c)) - yTop;
+                            const bodyH = Math.max(2.6, rawH);
+                            const volH = Math.min(30, Math.max(3, (c.v / 60) * 30));
+
+                            return (
+                              <g key={`svg-c-${idx}`}>
+                                {hoverIdx === idx && (
+                                  <>
+                                    <line x1={cx} y1={padT} x2={cx} y2={H - 22} stroke="rgba(255,255,255,0.22)" strokeDasharray="3 3" strokeWidth="1" />
+                                    <line x1={padL} y1={priceToY(c.c)} x2={W - padR} y2={priceToY(c.c)} stroke="rgba(255,255,255,0.18)" strokeDasharray="3 3" strokeWidth="1" />
+                                  </>
+                                )}
+                                <line x1={cx} y1={yHigh} x2={cx} y2={yLow} stroke={color} strokeWidth="1.35" />
+                                <rect x={cx - candleW / 2} y={yTop} width={candleW} height={bodyH} rx="1.2" fill={color} />
+                                <rect x={cx - candleW / 2} y={H - 23 - volH} width={candleW} height={volH} fill={color} opacity="0.28" />
+                                {idx % 6 === 0 && (
+                                  <text x={cx} y={H - 8} textAnchor="middle" fill="#64748B" fontSize="9.5" fontFamily="monospace">
+                                    {c.t}
+                                  </text>
+                                )}
+                                <rect
+                                  x={padL + idx * slotW}
+                                  y={padT}
+                                  width={slotW}
+                                  height={H - padT - 22}
+                                  fill="transparent"
+                                  onMouseEnter={() => setHoverIdx(idx)}
+                                />
+                              </g>
+                            );
+                          })}
+
+                          {(() => {
+                            const liveY = Math.max(padT + 4, Math.min(padT + plotH - 4, priceToY(p)));
+                            return (
+                              <g>
+                                <line x1={padL} y1={liveY} x2={W - padR} y2={liveY} stroke="#F5A623" strokeWidth="1.1" strokeDasharray="4 3" />
+                                <rect x={W - padR + 2} y={liveY - 9} width={padR - 4} height={18} rx="4" fill="#F5A623" />
+                                <text x={W - padR + (padR - 2) / 2} y={liveY + 3.5} textAnchor="middle" fill="#07090F" fontSize="10" fontWeight="bold" fontFamily="monospace">
+                                  {p.toFixed(2)}
+                                </text>
+                              </g>
+                            );
+                          })()}
+                        </svg>
+                          <svg
+                          viewBox={`0 0 ${W} ${H}`}
+                          preserveAspectRatio="none" className="sm:hidden w-full h-[196px] block select-none cursor-crosshair"
+                          onMouseLeave={() => setHoverIdx(null)}
+                        >
+                          <defs>
+                            <linearGradient id="ufxGoldAreaMobile" x1="0" y1="0" x2="0" y2="1">
                               <stop offset="0%" stopColor="#F5A623" stopOpacity="0.14" />
                               <stop offset="100%" stopColor="#F5A623" stopOpacity="0.0" />
                             </linearGradient>
