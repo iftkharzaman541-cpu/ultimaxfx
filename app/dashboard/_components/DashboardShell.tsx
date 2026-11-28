@@ -71,6 +71,63 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabId>(initialTab ?? ("signals" as TabId));
   useEffect(() => { if (initialTab) setActiveTab(initialTab); }, [initialTab]);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (window.innerWidth < 1024) {
+      window.scrollTo(0, 0);
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+      document.querySelectorAll("main, [data-scroll-container]").forEach((el) => {
+        (el as HTMLElement).scrollTop = 0;
+      });
+    }
+  }, [activeTab]);
+  const resolveTabFromPath = (pathname: string): TabId => {
+    const clean = pathname.replace(/\/+$/, "");
+    if (!clean || clean === "/dashboard") return "dashboard" as TabId;
+    const parts = clean.split("/").filter(Boolean);
+    const seg = parts[0] === "dashboard" ? parts[1] : parts[0];
+    const allowed: TabId[] = [
+      "dashboard",
+      "signals",
+      "builder",
+      "earnings",
+      "transactions",
+      "referrals",
+      "offers",
+      "wallet",
+      "verification",
+      "profile",
+      "support",
+      "settings",
+      "app",
+    ];
+    return (allowed.includes(seg as TabId) ? seg : "dashboard") as TabId;
+  };
+  const navigateTab = (tab: TabId) => {
+    setActiveTab(tab);
+    setMobileMenuOpen(false);
+    if (typeof window !== "undefined") {
+      const targetUrl = tab === "dashboard" ? "/dashboard" : `/dashboard/${tab}`;
+      if (window.location.pathname.replace(/\/+$/, "") !== targetUrl) {
+        window.history.pushState({ tab }, "", targetUrl);
+      }
+    }
+  };
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const currentUrl = activeTab === "dashboard" ? "/dashboard" : `/dashboard/${activeTab}`;
+    if (window.location.pathname.replace(/\/+$/, "") === currentUrl && !window.history.state?.tab) {
+      window.history.replaceState({ tab: activeTab }, "", currentUrl);
+    }
+    const handlePopState = () => {
+      const nextTab = resolveTabFromPath(window.location.pathname);
+      setActiveTab(nextTab);
+      setMobileMenuOpen(false);
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [activeTab]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [gatewaySettings, setGatewaySettings] = useState<{
     deposit_enabled: boolean;
@@ -1943,7 +2000,7 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
 
       <aside className={`fixed lg:sticky top-0 left-0 z-40 h-screen w-64 bg-[#090D16] border-r border-[#F5A623]/18 flex flex-col justify-between overflow-hidden transition-transform duration-300 ${mobileMenuOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
         <div className="flex items-center justify-between px-5 py-5 border-b border-white/[0.06] shrink-0">
-          <div onClick={() => setActiveTab("dashboard")} className="flex items-center gap-3 cursor-pointer group">
+          <div onClick={() => navigateTab("dashboard")} className="flex items-center gap-3 cursor-pointer group">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#F5A623] to-[#B86E05] flex items-center justify-center shadow-[0_0_20px_rgba(245,166,35,0.45)] group-hover:scale-105 transition-transform">
               <span className="text-[#07090F] font-black text-lg">U</span>
             </div>
@@ -1962,7 +2019,7 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
               return (
                 <button
                   key={item.id}
-                  onClick={() => { setActiveTab(item.id); setMobileMenuOpen(false); if (typeof window !== "undefined") window.history.pushState(null, "", item.id === "dashboard" ? "/dashboard" : `/dashboard/${item.id}`); }}
+                  onClick={() => navigateTab(item.id)}
                   className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${isActive ? "bg-gradient-to-r from-[#F5A623] to-[#D9820B] text-[#07090F] font-bold shadow-[0_4px_20px_rgba(245,166,35,0.38)]" : "text-slate-300 hover:text-white hover:bg-white/[0.04] border border-transparent hover:border-[#F5A623]/20"}`}
                 >
                   <span className="text-base w-5 text-center">{item.icon}</span>
@@ -1992,12 +2049,12 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
           </div>
 
           <div className="flex items-center gap-1 sm:gap-2.5 md:gap-3 shrink-0">
-            <button onClick={() => setActiveTab("wallet")} className="px-2 sm:px-3.5 py-1 sm:py-2 rounded-xl bg-[#111726] hover:bg-[#172035] border border-[#F5A623]/30 text-[10px] sm:text-xs md:text-sm font-semibold text-white whitespace-nowrap shrink-0 transition-all flex items-center gap-1 sm:gap-1.5">
+            <button onClick={() => navigateTab("wallet")} className="px-2 sm:px-3.5 py-1 sm:py-2 rounded-xl bg-[#111726] hover:bg-[#172035] border border-[#F5A623]/30 text-[10px] sm:text-xs md:text-sm font-semibold text-white whitespace-nowrap shrink-0 transition-all flex items-center gap-1 sm:gap-1.5">
               <span className="text-[#F5A623]">↓</span>
               <span>Start Trading</span>
             </button>
             {activeTab === "dashboard" ? (
-              <button type="button" onClick={() => setActiveTab("wallet")} className="ufx-gold-btn px-2 sm:px-3.5 md:px-4 py-1 sm:py-2 rounded-xl text-[10px] sm:text-xs md:text-sm whitespace-nowrap shrink-0 flex items-center gap-1 sm:gap-1.5">
+              <button type="button" onClick={() => navigateTab("wallet")} className="ufx-gold-btn px-2 sm:px-3.5 md:px-4 py-1 sm:py-2 rounded-xl text-[10px] sm:text-xs md:text-sm whitespace-nowrap shrink-0 flex items-center gap-1 sm:gap-1.5">
               <span>↑</span>
               <span>Withdraw</span>
             </button>
@@ -2152,7 +2209,7 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
                       type="button"
                       onClick={() => {
                         setProfileMenuOpen(false);
-                        setActiveTab("profile");
+                        navigateTab("profile");
                       }}
                       className="w-full text-left px-4 py-2.5 text-sm font-medium text-slate-100 hover:bg-white/[0.06] transition-colors cursor-pointer"
                     >
