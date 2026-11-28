@@ -159,14 +159,17 @@ function computeSmoothController(livePrice: number, ctrl: ChartControlRow | null
     return { price: livePrice, phase: "live" as const, progressPct: 0, remainingSec: 0, targetHit: false };
   }
 
-  // Normal Mode: smoothly glide from current/last price back to real market price without spikes
+  // Normal Mode: smoothly glide from controlled price back to real market price with natural micro-waves
   if (!ctrl.active && ctrl.releasing && Number(ctrl.release_from_price || 0) > 0 && ctrl.released_at) {
     const fromP = Number(ctrl.release_from_price);
-    const relDur = Math.max(15, Number(ctrl.release_duration_sec || 25));
+    const relDur = Math.max(25, Number(ctrl.release_duration_sec || 45));
     const relElapsed = Math.max(0, (Date.now() - new Date(ctrl.released_at).getTime()) / 1000);
     if (relElapsed < relDur) {
       const t = relElapsed / relDur;
-      const val = fromP + (livePrice - fromP) * easeCosine(t);
+      const baseGlide = fromP + (livePrice - fromP) * easeCosine(t);
+      const waveEnvelope = Math.sin(Math.PI * t);
+      const microWave = (Math.sin(relElapsed * 1.35) * 0.28 + Math.cos(relElapsed * 0.55) * 0.18) * waveEnvelope;
+      const val = baseGlide + microWave;
       return {
         price: Number(val.toFixed(2)),
         phase: "normal_mode" as const,
@@ -248,16 +251,30 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const syncedCandles = candles.map((c, idx) =>
-      idx === candles.length - 1
-        ? {
-            ...c,
-            c: calc.price,
-            h: Number(Math.max(c.h, calc.price).toFixed(2)),
-            l: Number(Math.min(c.l, calc.price).toFixed(2)),
-          }
-        : c
-    );
+    const syncedCandles = candles.map((c, idx) => {
+      if (idx !== candles.length - 1) return c;
+      const prevClose = idx > 0 ? Number(candles[idx - 1].c) : Number(c.o);
+      const anchorOpen = calc.phase !== "live" && Number.isFinite(prevClose) && prevClose > 0
+        ? Number(prevClose.toFixed(2))
+        : Number(c.o);
+      // Cap extreme controlled candle wick excursion so chart scale never snaps/erases history
+      const maxExcursion = 2.4;
+      const boundedPrice = Math.max(
+        anchorOpen - maxExcursion,
+        Math.min(anchorOpen + maxExcursion, calc.price)
+      );
+      const minWickSpan = 0.45;
+      const rawH = Math.max(anchorOpen, boundedPrice);
+      const rawL = Math.min(anchorOpen, boundedPrice);
+      const pad = rawH - rawL < minWickSpan ? 0.22 : 0.05;
+      return {
+        ...c,
+        o: anchorOpen,
+        c: Number(boundedPrice.toFixed(2)),
+        h: Number((rawH + pad).toFixed(2)),
+        l: Number(Math.max(0.01, rawL - pad).toFixed(2)),
+      };
+    });
 
     const changePct = ticker.open24h > 0
       ? Number((((calc.price - ticker.open24h) / ticker.open24h) * 100).toFixed(2))

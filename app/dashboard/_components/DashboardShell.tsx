@@ -252,6 +252,55 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   };
   const hydratedRef = useRef<boolean>(false);
 
+  const computeWalletViewBalances = React.useCallback(() => {
+    const depRaw = Math.max(0, Number((user as any)?.total_deposited ?? 0));
+    const curPool = Math.max(0, Number((user as any)?.trading_pool ?? 0));
+    const curAvailRaw = Number((user as any)?.withdrawable_balance ?? 0);
+    const withdrawnRaw = Math.max(0, Number((user as any)?.total_withdrawn ?? 0));
+    const closedList = Array.isArray(tradeHistory) ? [...tradeHistory].reverse() : [];
+
+    // If closed trades exist, replay chronologically from principal deposit:
+    // - Deposits set Trading Pool
+    // - Profits add to Available Balance (Trading Pool stays unchanged)
+    // - Losses deplete Available Balance to $0.00 first, then reduce Trading Pool
+    if (closedList.length > 0) {
+      let pool = depRaw > 0 ? depRaw : curPool;
+      let avail = 0;
+      for (const tr of closedList) {
+        const pnlVal = Number((tr as any)?.pnl ?? 0);
+        if (!Number.isFinite(pnlVal) || pnlVal === 0) continue;
+        if (pnlVal > 0) {
+          avail = Number((avail + pnlVal).toFixed(2));
+        } else {
+          const loss = Math.abs(pnlVal);
+          const fromAvail = Math.min(avail, loss);
+          avail = Number((avail - fromAvail).toFixed(2));
+          const remLoss = Number((loss - fromAvail).toFixed(2));
+          if (remLoss > 0) {
+            pool = Math.max(0, Number((pool - remLoss).toFixed(2)));
+          }
+        }
+      }
+      avail = Math.max(0, Number((avail - withdrawnRaw).toFixed(2)));
+      return { walletTradingPool: pool, walletAvailableBalance: avail };
+    }
+
+    // Fallback when no closed trade rows are loaded yet:
+    // If Available Balance went negative (e.g. -1.25), floor Available at 0.00 and deduct deficit from Trading Pool
+    if (curAvailRaw < 0) {
+      const deficit = Math.abs(curAvailRaw);
+      return {
+        walletTradingPool: Math.max(0, Number((curPool - deficit).toFixed(2))),
+        walletAvailableBalance: 0,
+      };
+    }
+    return {
+      walletTradingPool: curPool,
+      walletAvailableBalance: Math.max(0, Number(curAvailRaw.toFixed(2))),
+    };
+  }, [user, tradeHistory]);
+
+
   const syncedPosSigRef = useRef<Record<string, string>>({});
   const adminClosedHandledRef = useRef<Set<string>>(new Set());
   const closingIdsRef = useRef<Set<string>>(new Set());
@@ -833,35 +882,41 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
       const c = Number(livePrice.toFixed(2));
 
       if (nowBucket > last.openTime) {
-        // Strict new candle only when the full timeframe interval (e.g. 60s for 1m) elapses
-        const o = Number((klineOpen && Math.abs(klineOpen - last.c) < 15 ? klineOpen : last.c).toFixed(2));
-        const h = Number(Math.max(o, c, klineHigh ?? c).toFixed(2));
-        const l = Number(Math.min(o, c, klineLow ?? c).toFixed(2));
-        list.push({
-          o,
-          h,
-          l,
-          c,
-          v: 22,
-          t: fmtLocalTime(nowBucket),
-          openTime: nowBucket,
-        });
-        if (list.length > 40) list.shift();
+          const prevC = Number(last.c || c);
+          const o = Number((klineOpen && Math.abs(klineOpen - prevC) < 15 ? klineOpen : prevC).toFixed(2));
+          const minBody = Math.abs(c - o) < 0.35 ? (c >= o ? 0.35 : -0.35) : 0;
+          const effC = Number((c + minBody).toFixed(2));
+          const h = Number((Math.max(o, effC, klineHigh ?? effC) + 0.25).toFixed(2));
+          const l = Number((Math.min(o, effC, klineLow ?? effC) - 0.25).toFixed(2));
+          list.push({
+            o,
+            h,
+            l,
+            c: effC,
+            v: 24,
+            t: fmtLocalTime(nowBucket),
+            openTime: nowBucket,
+          });
+          if (list.length > 40) list.shift();
+          return list;
+        }
+
+        const minSpan = 0.55;
+        const rawH = Math.max(last.h, last.o, c, klineHigh ?? c);
+        const rawL = Math.min(last.l, last.o, c, klineLow ?? c);
+        const pad = rawH - rawL < minSpan ? 0.28 : 0.05;
+        const h = Number((rawH + pad).toFixed(2));
+        const l = Number(Math.max(0.01, rawL - pad).toFixed(2));
+        list[list.length - 1] = { ...last, c, h, l };
         return list;
-      }
+      };
 
-      const h = Number(Math.max(last.h, c, klineHigh ?? c).toFixed(2));
-      const l = Number(Math.min(last.l, c, klineLow ?? c).toFixed(2));
-      list[list.length - 1] = { ...last, c, h, l };
-      return list;
-    };
-
-    const loadBackend = async (initialLoad: boolean) => {
+      const loadBackend = async (initialLoad: boolean) => {
       try {
         const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimeframe), { cache: "no-store" });
         if (!res.ok || !alive) return;
         const j = await res.json();
-        const ctrlOn = Boolean(j.control?.active && j.control?.phase !== "live");
+        const ctrlOn = Boolean((j.control?.active || j.control?.phase === "normal_mode" || j.control?.phase === "returning") && j.control?.phase !== "live");
         controllerActive = ctrlOn;
         const p = Number(j.price || 3612.43);
 
@@ -882,18 +937,45 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
         }));
 
         if (Array.isArray(j.candles) && j.candles.length > 0) {
-          setCandles((prev) => {
-            if (initialLoad || prev.length === 0) {
-              return normalizeSeries(j.candles);
-            }
-            const lastApi = j.candles[j.candles.length - 1];
-            return applyTickToCandles(prev, p, undefined, undefined, undefined, Number(lastApi.openTime || Date.now()));
-          });
-        }
-      } catch {}
-    };
+            setCandles((prev) => {
+              const incoming = normalizeSeries(j.candles);
+              if (!incoming.length) return prev;
+              if (initialLoad || prev.length === 0) {
+                return incoming;
+              }
+              // During smooth return / controller mode, keep all existing candles intact
+              // and only update the latest candle smoothly so candles never vanish
+              if (ctrlOn) {
+                const copy = [...prev];
+                const lastIdx = copy.length - 1;
+                const lastItem = copy[lastIdx];
+                const nextClose = Number(p.toFixed(2));
+                const nextHigh = Number(Math.max(lastItem.h, lastItem.o, nextClose).toFixed(2));
+                const nextLow = Number(Math.min(lastItem.l, lastItem.o, nextClose).toFixed(2));
+                copy[lastIdx] = {
+                  ...lastItem,
+                  c: nextClose,
+                  h: nextHigh,
+                  l: nextLow,
+                };
+                return copy;
+              }
+              const byTime = new Map(prev.map((item) => [item.openTime, item]));
+              for (let i = 0; i < incoming.length; i++) {
+                const inc = incoming[i];
+                if (!byTime.has(inc.openTime)) {
+                  byTime.set(inc.openTime, inc);
+                }
+              }
+              return Array.from(byTime.values())
+                .sort((a, b) => a.openTime - b.openTime)
+                .slice(-40);
+            });
+          }
+        } catch {}
+      };
 
-    setCandles([]);
+      setCandles([]);
     loadBackend(true);
     let pollCounter = 0;
     const pollId = setInterval(() => {
@@ -5173,6 +5255,7 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
           })()}
 
           {activeTab === "wallet" && (() => {
+            const { walletTradingPool, walletAvailableBalance } = computeWalletViewBalances();
             const walletHistory = transactions.filter((t) => {
               const tp = String(t.type || "").toLowerCase();
               return tp.includes("deposit") || tp.includes("withdraw");
@@ -5203,8 +5286,8 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                   <div className="lg:col-span-2 ufx-card rounded-2xl p-6 space-y-4">
                     <p className="text-xs text-slate-400">💳 Available Balance</p>
-                    <p className="text-4xl font-black text-white">${user.withdrawable_balance.toFixed(2)}</p>
-                    <p className="text-xs text-slate-400">Trading Pool: <strong className="text-[#F5A623]">${user.trading_pool.toFixed(2)}</strong></p>
+                    <p className="text-4xl font-black text-white">${walletAvailableBalance.toFixed(2)}</p>
+                    <p className="text-xs text-slate-400">Trading Pool: <strong className="text-[#F5A623]">${walletTradingPool.toFixed(2)}</strong></p>
                     <div className="flex gap-3 pt-2">
                       <button onClick={() => { setDepositNetwork("BEP20"); openFundWithPreset("", "Manual USDT Deposit"); }} className="ufx-gold-btn px-5 py-2.5 rounded-xl text-xs cursor-pointer">↓ Start Trading</button>
                       <button onClick={() => setWithdrawModal(true)} className="px-5 py-2.5 rounded-xl bg-[#111726] border border-white/15 text-xs font-semibold text-white cursor-pointer">↑ Withdraw</button>

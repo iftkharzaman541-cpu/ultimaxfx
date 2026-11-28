@@ -129,30 +129,51 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "normal_mode" || action === "stop") {
-      const currentPrice = Number(body?.currentPrice || 0);
-      const releaseSec = Math.max(15, Math.min(300, Number(body?.releaseSec || 25)));
-      const existing = await pool.query("SELECT id FROM ufx_gold_chart_control ORDER BY id DESC LIMIT 1");
-      if (currentPrice > 0) {
-        if (existing.rowCount && existing.rowCount > 0) {
+      const releaseSec = Math.max(25, Math.min(300, Number(body?.releaseSec || 45)));
+      const existing = await pool.query(
+        "SELECT id, active, start_price::float AS start_price, target_price::float AS target_price, duration_sec, started_at, releasing, release_from_price::float AS release_from_price, release_duration_sec, released_at FROM ufx_gold_chart_control ORDER BY id DESC LIMIT 1"
+      );
+      let fromPrice = Number(body?.currentPrice || 0);
+      const row = existing.rows[0] || null;
+      if (!(fromPrice > 0) && row) {
+        if (row.active && Number(row.target_price || 0) > 0) {
+          const sP = Number(row.start_price || row.target_price);
+          const tP = Number(row.target_price);
+          const dur = Math.max(2, Number(row.duration_sec || 30));
+          const elapsed = Math.max(0, (Date.now() - (new Date(row.started_at).getTime() || Date.now())) / 1000);
+          const ratio = Math.max(0, Math.min(1, elapsed / dur));
+          const eased = 0.5 - 0.5 * Math.cos(Math.PI * ratio);
+          fromPrice = Number((sP + (tP - sP) * eased).toFixed(2));
+        } else if (row.releasing && Number(row.release_from_price || 0) > 0 && row.released_at) {
+          const relDur = Math.max(25, Number(row.release_duration_sec || 45));
+          const relElapsed = Math.max(0, (Date.now() - (new Date(row.released_at).getTime() || Date.now())) / 1000);
+          const ratio = Math.max(0, Math.min(1, relElapsed / relDur));
+          const eased = 0.5 - 0.5 * Math.cos(Math.PI * ratio);
+          const baseFallback = Number(row.start_price || row.release_from_price);
+          fromPrice = Number((Number(row.release_from_price) + (baseFallback - Number(row.release_from_price)) * eased).toFixed(2));
+        }
+      }
+      if (fromPrice > 0) {
+        if (row) {
           await pool.query(
             "UPDATE ufx_gold_chart_control SET active = FALSE, releasing = TRUE, release_from_price = $1, release_duration_sec = $2, released_at = NOW(), updated_at = NOW() WHERE id = $3",
-            [currentPrice, releaseSec, existing.rows[0].id]
+            [fromPrice, releaseSec, row.id]
           );
         } else {
           await pool.query(
             "INSERT INTO ufx_gold_chart_control (active, releasing, release_from_price, release_duration_sec, released_at, updated_at) VALUES (FALSE, TRUE, $1, $2, NOW(), NOW())",
-            [currentPrice, releaseSec]
+            [fromPrice, releaseSec]
           );
         }
-      } else if (existing.rowCount && existing.rowCount > 0) {
+      } else if (row) {
         await pool.query(
           "UPDATE ufx_gold_chart_control SET active = FALSE, releasing = FALSE, updated_at = NOW() WHERE id = $1",
-          [existing.rows[0].id]
+          [row.id]
         );
       }
       return NextResponse.json({
         ok: true,
-        message: "Normal Mode active: smoothly returning to real market price over " + releaseSec + "s without spikes.",
+        message: "Normal Mode active: smoothly returning to real market price over " + releaseSec + "s.",
       });
     }
 
