@@ -3298,7 +3298,144 @@ const handleClosePosition = (posId: string) => {
                     </div>
 
                     {/* Bottom Positions / Pending Limit Orders / History Terminal */}
-                    <div className="rounded-2xl bg-[#0B0F19] border border-white/[0.08] p-3.5 flex-1 flex flex-col">
+                    {/* Mobile Market / Limit Toggle & Limit Box Right Below Chart (Signals Only) */}
+                      {activeTab === "signals" && (
+                        <div className="sm:hidden shrink-0 w-full space-y-2">
+                          <div className="w-full rounded-xl bg-[#0B0F19] border border-white/[0.1] p-1 grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setOrderType("Market")}
+                              className={orderType === "Market" ? "py-2 px-3 rounded-lg bg-[#161E31] text-[#F5A623] font-bold text-xs border border-[#F5A623]/35 transition-all cursor-pointer" : "py-2 px-3 rounded-lg text-slate-400 hover:text-white font-semibold text-xs transition-all cursor-pointer"}
+                            >
+                              Market
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOrderType("Limit");
+                                if (!limitPrice && Number.isFinite(Number(sellBtnPrice)) && Number(sellBtnPrice) > 0) {
+                                  setLimitPrice(Number(sellBtnPrice).toFixed(2));
+                                }
+                              }}
+                              className={orderType === "Limit" ? "py-2 px-3 rounded-lg bg-[#161E31] text-[#F5A623] font-bold text-xs border border-[#F5A623]/35 transition-all cursor-pointer" : "py-2 px-3 rounded-lg text-slate-400 hover:text-white font-semibold text-xs transition-all cursor-pointer"}
+                            >
+                              Limit
+                            </button>
+                          </div>
+
+                          {orderType === "Limit" && (
+                            <div className="w-full rounded-xl bg-[#0B0F19] border border-[#F5A623]/25 px-3 py-2.5 shadow-lg space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#F5A623]/90">
+                                  Limit Price
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setLimitPrice("");
+                                    setTpPrice("");
+                                    setSlPrice("");
+                                  }}
+                                  className="text-[10px] font-medium text-slate-400 hover:text-white transition-colors cursor-pointer"
+                                >
+                                  Clear
+                                </button>
+                              </div>
+
+                              <div className="w-full rounded-lg bg-[#070B13] border border-white/[0.09] focus-within:border-[#F5A623]/60 px-3 py-2 transition-colors">
+                                <input
+                                  id="mobile-limit-price"
+                                  type="number"
+                                  step="0.01"
+                                  inputMode="decimal"
+                                  placeholder="Limit Price"
+                                  value={limitPrice}
+                                  onChange={(e) => setLimitPrice(e.target.value)}
+                                  className="w-full bg-transparent text-center text-xs font-mono font-bold text-white placeholder:text-slate-500/80 placeholder:font-sans placeholder:font-medium outline-none"
+                                />
+                              </div>
+
+                              <div className="w-full grid grid-cols-2 gap-2">
+                                <div className="w-full rounded-lg bg-[#070B13] border border-white/[0.08] focus-within:border-emerald-500/50 px-3 py-2 transition-colors flex items-center justify-center">
+                                  <input
+                                    id="mobile-tp-price"
+                                    type="number"
+                                    step="0.01"
+                                    inputMode="decimal"
+                                    placeholder="Take Profit"
+                                    value={tpPrice}
+                                    onChange={(e) => setTpPrice(e.target.value)}
+                                    className="w-full bg-transparent text-center text-xs font-mono font-semibold text-emerald-300 placeholder:text-slate-500/75 placeholder:font-sans placeholder:font-normal placeholder:text-[11px] outline-none"
+                                  />
+                                </div>
+
+                                <div className="w-full rounded-lg bg-[#070B13] border border-white/[0.08] focus-within:border-rose-500/50 px-3 py-2 transition-colors flex items-center justify-center">
+                                  <input
+                                    id="mobile-sl-price"
+                                    type="number"
+                                    step="0.01"
+                                    inputMode="decimal"
+                                    placeholder="Stop Loss"
+                                    value={slPrice}
+                                    onChange={(e) => setSlPrice(e.target.value)}
+                                    className="w-full bg-transparent text-center text-xs font-mono font-semibold text-rose-300 placeholder:text-slate-500/75 placeholder:font-sans placeholder:font-normal placeholder:text-[11px] outline-none"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Mobile MT5 Quick Execution Bar (Right Below Chart) */}
+                      <div className="sm:hidden rounded-xl bg-[#0B0F19] border border-white/[0.1] p-2 shadow-lg">
+                        <div className="grid grid-cols-[1fr_104px_1fr] items-stretch gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handlePlaceOrder("SELL")}
+                            className="py-2 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 active:scale-[0.99] text-white transition-all cursor-pointer flex flex-col items-center justify-center leading-tight"
+                          >
+                            <span className="text-[10px] font-black tracking-wider uppercase opacity-95">
+                              {orderType === "Limit" ? "SELL LIMIT" : "SELL"}
+                            </span>
+                            <span className="text-xs font-mono font-extrabold mt-0.5">${sellBtnPrice.toFixed(2)}</span>
+                          </button>
+
+                          <div className="flex flex-col items-center justify-center rounded-lg bg-[#070B13] border border-white/[0.1] px-2 py-1">
+                            <label htmlFor="mobile-mt5-lot-input" className="text-[9px] uppercase tracking-wider text-slate-400 font-semibold leading-none">
+                              Lot Size
+                            </label>
+                            <input
+                              id="mobile-mt5-lot-input"
+                              type="number"
+                              step="0.01"
+                              min="0.01"
+                              inputMode="decimal"
+                              value={forexLot}
+                              onChange={(e) => setForexLot(e.target.value)}
+                              onBlur={() => {
+                                const n = Number(forexLot);
+                                setForexLot((Number.isFinite(n) && n >= 0.01 ? n : 0.01).toFixed(2));
+                              }}
+                              aria-label="Lot size"
+                              className="w-full mt-1 bg-transparent text-center text-xs font-mono font-extrabold text-white outline-none leading-tight"
+                            />
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handlePlaceOrder("BUY")}
+                            className="py-2 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white transition-all cursor-pointer flex flex-col items-center justify-center leading-tight"
+                          >
+                            <span className="text-[10px] font-black tracking-wider uppercase opacity-95">
+                              {orderType === "Limit" ? "BUY LIMIT" : "BUY"}
+                            </span>
+                            <span className="text-xs font-mono font-extrabold mt-0.5">${buyBtnPrice.toFixed(2)}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="rounded-2xl bg-[#0B0F19] border border-white/[0.08] p-3.5 flex-1 flex flex-col">
                       {/* Mobile Clean Segmented Tabs + Pair Pill */}
                         <div className="sm:hidden pb-2.5 mb-2.5 border-b border-white/[0.08] space-y-2">
                           <div className="flex items-center justify-between gap-2">
