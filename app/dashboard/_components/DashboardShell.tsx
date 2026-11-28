@@ -4320,7 +4320,7 @@ const handleClosePosition = (posId: string) => {
         {Number(user?.trading_pool ?? 0) >= 1000 ? "PRIME" : Number(user?.trading_pool ?? 0) >= 50 ? "STANDARD" : "NO PLAN"}
       </span>
     </div>
-    {liveSignalBroadcast.active && Number(liveSignalBroadcast.price) > 0 ? (
+    {Number(user?.trading_pool ?? 0) >= 50 && liveSignalBroadcast.active && Number(liveSignalBroadcast.price) > 0 ? (
       <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
         <span className={`px-2 py-0.5 rounded font-extrabold uppercase text-[10px] ${liveSignalBroadcast.side === "SELL" ? "bg-rose-500/20 text-rose-300 border border-rose-500/40" : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"}`}>
           {liveSignalBroadcast.side}
@@ -6840,7 +6840,14 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
                                       <a href={String(m.attachment_url)} target="_blank" rel="noreferrer" className="block mb-1.5">
                                         <img src={String(m.attachment_url)} alt="Chat attachment" className="max-h-48 rounded-lg border border-white/15 object-contain bg-black/30" />
                                       </a>
-                                    ) : null}
+                                    ) : (
+      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#121827]/80 border border-white/[0.07] text-[11px]">
+        <span className="font-mono font-bold tracking-wide text-slate-300">NO SIGNALS</span>
+        <span className="text-[10px] text-slate-400">
+          {Number(user?.trading_pool ?? 0) < 50 ? "Deposit $50+ for Standard/Prime plan" : "Waiting for next signal"}
+        </span>
+      </div>
+    )}
                                     {m?.body && m?.body !== "Screenshot" ? (
                                       <p className="whitespace-pre-wrap leading-relaxed">{m?.body}</p>
                                     ) : null}
