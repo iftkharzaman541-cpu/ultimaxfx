@@ -122,6 +122,8 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   const [obTick, setObTick] = useState(0);
 
   // Institutional Order Ticket, Pending Limit Orders & Live Positions (strictly scoped to /dashboard/signals)
+const prevSpotPriceRef = useRef<number | null>(null);
+  const [tickDir, setTickDir] = useState<"up" | "down" | "flat">("flat");
   const [orderType, setOrderType] = useState<"Market" | "Limit">("Market");
   const [marginMode, setMarginMode] = useState<"Cross" | "Isolated">("Cross");
   const [leverage, setLeverage] = useState<number>(1);
@@ -3057,45 +3059,131 @@ const handleClosePosition = (posId: string) => {
 
             return (
               <div className="space-y-3.5">
-                {/* Top Market Ticker Strip */}
-                <div className="rounded-2xl bg-gradient-to-r from-[#0C111D] via-[#0F1524] to-[#0C111D] border border-white/[0.08] px-4 py-3.5 flex flex-wrap items-center justify-between gap-4 shadow-[0_10px_30px_rgba(0,0,0,0.35)]">
-                  <div className="flex items-center gap-3.5">
-                    <div className="relative">
-                      <img
-                        src="/images/gold-spot.svg"
-                        alt="Gold Spot / U.S. Dollar"
-                        className="w-11 h-11 rounded-xl border border-[#F5A623]/45 shadow-[0_0_20px_rgba(245,166,35,0.25)] shrink-0"
-                      />
-                      <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#0C111D]" />
-                    </div>
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="text-base font-extrabold tracking-tight text-white">Gold Spot / U.S. Dollar</h2>
-                        <span className="px-2 py-0.5 rounded-md bg-[#F5A623]/15 border border-[#F5A623]/35 text-[#F5A623] text-[10px] font-extrabold tracking-wider">XAU/USD</span>
+                {(() => {
+                      if (typeof window !== "undefined") {
+                        const prev = prevSpotPriceRef.current;
+                        if (prev !== null && Number.isFinite(p) && p !== prev) {
+                          const nextDir = p > prev ? "up" : "down";
+                          if (tickDir !== nextDir) {
+                            queueMicrotask(() => setTickDir(nextDir));
+                          }
+                        }
+                        if (Number.isFinite(p)) {
+                          prevSpotPriceRef.current = p;
+                        }
+                      }
+                      return null;
+                    })()}
+                    {/* Top Market Ticker Strip */}
+                    {/* Desktop Spot Card (Untouched) */}
+                    <div className="hidden sm:flex rounded-2xl bg-gradient-to-r from-[#0C111D] via-[#0F1524] to-[#0C111D] border border-white/[0.08] px-4 py-3.5 flex-wrap items-center justify-between gap-4 shadow-[0_10px_30px_rgba(0,0,0,0.35)]">
+                      <div className="flex items-center gap-3.5">
+                        <div className="relative">
+                          <img
+                            src="/images/gold-spot.svg"
+                            alt="Gold Spot / U.S. Dollar"
+                            className="w-11 h-11 rounded-xl border border-[#F5A623]/45 shadow-[0_0_20px_rgba(245,166,35,0.25)] shrink-0"
+                          />
+                          <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#0C111D]" />
+                        </div>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="text-base font-extrabold tracking-tight text-white">Gold Spot / U.S. Dollar</h2>
+                            <span className="px-2 py-0.5 rounded-md bg-[#F5A623]/15 border border-[#F5A623]/35 text-[#F5A623] text-[10px] font-extrabold tracking-wider">XAU/USD</span>
+                          </div>
+                          <p className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-2">
+                            <span>Real-Time Spot Feed</span>
+                          </p>
+                        </div>
                       </div>
-                      <p className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-2">
-                        <span>Real-Time Spot Feed</span>
-                      </p>
-                    </div>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-6 text-xs">
-                    <div className="pr-2 border-r border-white/10">
-                      <div className="flex items-baseline gap-2">
-                        <span className={`text-2xl font-mono font-black tracking-tight transition-colors duration-200 ${isUp ? "text-emerald-400" : "text-rose-400"}`}>
-                          {p.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </span>
-                        <span className={`px-1.5 py-0.5 rounded text-[11px] font-mono font-bold ${isUp ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"}`}>
-                          {isUp ? "+" : ""}{goldData.changePct.toFixed(2)}%
-                        </span>
+                      <div className="flex flex-wrap items-center gap-6 text-xs">
+                        <div className="pr-2 border-r border-white/10">
+                          <div className="flex items-baseline gap-2">
+                            <span className={`text-2xl font-mono font-black tracking-tight transition-colors duration-200 ${isUp ? "text-emerald-400" : "text-rose-400"}`}>
+                              {p.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </span>
+                            <span className={`px-1.5 py-0.5 rounded text-[11px] font-mono font-bold ${isUp ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"}`}>
+                              {isUp ? "+" : ""}{goldData.changePct.toFixed(2)}%
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-slate-400 font-mono mt-0.5">Mark ${p.toFixed(2)}</p>
+                        </div>
+                        <div><p className="text-[10px] uppercase tracking-wider text-slate-400">24h High</p><p className="font-mono font-bold text-white mt-0.5">{goldData.high24h.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p></div>
+                        <div><p className="text-[10px] uppercase tracking-wider text-slate-400">24h Low</p><p className="font-mono font-bold text-white mt-0.5">{goldData.low24h.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p></div>
+                        <div><p className="text-[10px] uppercase tracking-wider text-slate-400">24h Volume</p><p className="font-mono font-bold text-white mt-0.5">{goldData.turnover24h}</p></div>
                       </div>
-                      <p className="text-[10px] text-slate-400 font-mono mt-0.5">Mark ${p.toFixed(2)}</p>
                     </div>
-                    <div><p className="text-[10px] uppercase tracking-wider text-slate-400">24h High</p><p className="font-mono font-bold text-white mt-0.5">{goldData.high24h.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p></div>
-                    <div><p className="text-[10px] uppercase tracking-wider text-slate-400">24h Low</p><p className="font-mono font-bold text-white mt-0.5">{goldData.low24h.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p></div>
-                    <div><p className="text-[10px] uppercase tracking-wider text-slate-400">24h Volume</p><p className="font-mono font-bold text-white mt-0.5">{goldData.turnover24h}</p></div>
-                  </div>
-                </div>
+
+                    {/* Mobile Spot Card (Single Live Price + Right-Aligned 24h Stats Inside Box) */}
+                    {(() => {
+                      const priceUp = tickDir === "up" || (tickDir === "flat" && isUp);
+                      const isTickRed = tickDir === "down";
+                      const isTickGreen = tickDir === "up";
+                      return (
+                        <div className={`sm:hidden rounded-2xl bg-gradient-to-br from-[#0D1322] via-[#0B101C] to-[#090D16] border px-3.5 py-3 space-y-2.5 transition-all duration-200 ${isTickGreen ? "border-emerald-400/55 shadow-[0_0_24px_rgba(16,185,129,0.2)]" : isTickRed ? "border-rose-400/55 shadow-[0_0_24px_rgba(244,63,94,0.2)]" : isUp ? "border-emerald-500/25" : "border-rose-500/25"}`}>
+                          <div className="flex items-center gap-2.5">
+                            <div className="relative shrink-0">
+                              <img
+                                src="/images/gold-spot.svg"
+                                alt="Gold Spot / U.S. Dollar"
+                                className="w-10 h-10 rounded-xl border border-[#F5A623]/45 shadow-[0_0_16px_rgba(245,166,35,0.22)]"
+                              />
+                              <span className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#0D1322] ${isTickGreen ? "bg-emerald-400" : isTickRed ? "bg-rose-400" : isUp ? "bg-emerald-400" : "bg-rose-400"}`} />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <h2 className="text-sm font-extrabold tracking-tight text-white leading-snug">
+                                  Gold Spot / U.S. Dollar
+                                </h2>
+                                <span className="px-1.5 py-0.5 rounded bg-[#F5A623]/15 border border-[#F5A623]/35 text-[#F5A623] text-[9px] font-extrabold tracking-wider shrink-0">
+                                  XAU/USD
+                                </span>
+                              </div>
+                              <p className="text-[10px] text-slate-400 mt-0.5 flex items-center gap-1.5">
+                                <span className={`inline-block w-1.5 h-1.5 rounded-full animate-pulse ${isTickGreen ? "bg-emerald-400" : isTickRed ? "bg-rose-400" : isUp ? "bg-emerald-400" : "bg-rose-400"}`} />
+                                <span>Real-Time Spot Feed</span>
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className={`rounded-xl px-3.5 py-2.5 border flex items-center justify-between gap-3 transition-colors duration-200 ${isTickGreen ? "bg-emerald-500/12 border-emerald-400/35" : isTickRed ? "bg-rose-500/12 border-rose-400/35" : "bg-[#070B13]/85 border-white/[0.07]"}`}>
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className={`text-2xl font-mono font-black tracking-tight transition-colors duration-150 ${isTickGreen ? "text-emerald-300" : isTickRed ? "text-rose-300" : isUp ? "text-emerald-400" : "text-rose-400"}`}>
+                                  {p.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </span>
+                                <span className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-extrabold ${priceUp ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30" : "bg-rose-500/15 text-rose-300 border border-rose-500/30"}`}>
+                                  <span>{isTickGreen ? "▲" : isTickRed ? "▼" : isUp ? "▲" : "▼"}</span>
+                                  <span>{isUp ? "+" : ""}{goldData.changePct.toFixed(2)}%</span>
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="shrink-0 pl-3 border-l border-white/10 text-right space-y-1 font-mono">
+                              <div className="flex items-center justify-end gap-2 text-[10px]">
+                                <span className="text-[9px] uppercase tracking-wider text-slate-400 font-sans">24H HIGH</span>
+                                <span className="font-bold text-emerald-300">
+                                  {goldData.high24h.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-end gap-2 text-[10px]">
+                                <span className="text-[9px] uppercase tracking-wider text-slate-400 font-sans">24H LOW</span>
+                                <span className="font-bold text-rose-300">
+                                  {goldData.low24h.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-end gap-2 text-[10px]">
+                                <span className="text-[9px] uppercase tracking-wider text-slate-400 font-sans">24H VOL</span>
+                                <span className="font-bold text-white">
+                                  {goldData.turnover24h}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                 {/* Main 3-Column Pro Trading Grid */}
                 <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-start">
