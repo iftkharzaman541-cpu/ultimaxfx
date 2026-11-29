@@ -1500,7 +1500,8 @@ const prevSpotPriceRef = useRef<number | null>(null);
 
   const runAction = async (action: string, payload: Record<string, any> = {}, onSuccess?: () => void) => {
     if (!user) return;
-    if (isWeekendMarketClosed(new Date(), (user as any)?.email) && action !== "deposit_request") {
+    const settingsOrVerifyActions = new Set(["deposit_request", "mark_notifications_read", "save_dashboard_state", "share_referral", "claim_referral", "verify_email", "submit_kyc", "update_profile", "set_wallet", "send_settings_otp", "change_password", "change_email", "toggle_2fa", "update_prefs", "set_pin", "update_notifications"]);
+    if (isWeekendMarketClosed(new Date(), (user as any)?.email) && !settingsOrVerifyActions.has(action)) {
       notify("error", "Market closed");
       return;
     }
