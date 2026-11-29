@@ -70,8 +70,9 @@ export default function RegisterPage() {
       <div className="flex-1 flex flex-col justify-between px-5 sm:px-10 lg:px-16 py-6">
         <div className="flex items-center justify-between">
           <Link href="/" className="lg:hidden inline-flex items-center gap-2">
+            <img src="/brand-logo.png" alt="UltimaxFX" className="w-8 h-8 rounded-lg object-contain shrink-0" />
             <span className="text-lg font-black tracking-tight text-white">
-              ULTIMAX<span className="text-[#F5A623]">FX</span>
+              Ultimax<span className="text-[#F5A623]">FX</span>
             </span>
           </Link>
 

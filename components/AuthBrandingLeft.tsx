@@ -16,11 +16,11 @@ export function AuthBrandingLeft() {
       {/* Top Brand Logo */}
       <div>
         <Link href="/" className="inline-flex items-center gap-3 group">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#F5A623]/50 bg-[#F5A623]/12 text-[#F5A623] font-black text-lg shadow-[0_0_20px_rgba(245,166,35,0.2)] group-hover:scale-105 transition">
-            U
-          </div>
-          <span className="text-xl font-black tracking-tight text-white">
-            ULTIMAX<span className="text-[#F5A623]">FX</span>
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#F5A623]/50 bg-[#F5A623]/12 shadow-[0_0_20px_rgba(245,166,35,0.2)] group-hover:scale-105 transition overflow-hidden p-1">
+              <img src="/brand-logo.png" alt="UltimaxFX" className="w-full h-full object-contain" />
+            </div>
+            <span className="text-xl font-black tracking-tight text-white">
+            Ultimax<span className="text-[#F5A623]">FX</span>
           </span>
         </Link>
       </div>

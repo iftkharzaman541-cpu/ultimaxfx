@@ -1845,9 +1845,7 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
 
     return (
       <div className="min-h-screen bg-[#07090F] flex flex-col items-center justify-center text-white">
-        <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#F5A623] to-[#C87D0A] flex items-center justify-center shadow-[0_0_35px_rgba(245,166,35,0.45)] animate-pulse mb-4">
-          <span className="text-2xl font-black text-[#07090F]">U</span>
-        </div>
+        <img src="/brand-logo.png" alt="UltimaxFX" className="w-16 h-16 rounded-2xl object-contain animate-pulse mb-4" />
         <p className="text-sm tracking-widest uppercase text-[#F5A623] font-semibold">Loading UltimaxFX Terminal...</p>
       </div>
     );
@@ -2001,11 +1999,9 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
       <aside className={`fixed lg:sticky top-0 left-0 z-40 h-screen w-64 bg-[#090D16] border-r border-[#F5A623]/18 flex flex-col justify-between overflow-hidden transition-transform duration-300 ${mobileMenuOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
         <div className="flex items-center justify-between px-5 py-5 border-b border-white/[0.06] shrink-0">
           <div onClick={() => navigateTab("dashboard")} className="flex items-center gap-3 cursor-pointer group">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#F5A623] to-[#B86E05] flex items-center justify-center shadow-[0_0_20px_rgba(245,166,35,0.45)] group-hover:scale-105 transition-transform">
-              <span className="text-[#07090F] font-black text-lg">U</span>
-            </div>
+              <img src="/brand-logo.png" alt="UltimaxFX" className="w-10 h-10 rounded-xl object-contain shrink-0 group-hover:scale-105 transition-transform" />
             <div>
-              <span className="font-extrabold text-lg tracking-wide text-white">ULTIMAX<span className="text-[#F5A623]">FX</span></span>
+              <span className="font-extrabold text-lg tracking-wide text-white">Ultimax<span className="text-[#F5A623]">FX</span></span>
               <p className="text-[10px] uppercase tracking-[0.2em] text-slate-400 -mt-1">Pro Terminal</p>
             </div>
           </div>
@@ -6813,7 +6809,7 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
                                             <span>
                                               {isClosed
                                                 ? "Case resolved · Chat closed"
-                                                : "UltimaxFx Support · Online"}
+                                                : "UltimaxFX Support · Online"}
                                             </span>
                                           </p>
                                         </div>

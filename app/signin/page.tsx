@@ -137,8 +137,9 @@ export default function SignInPage() {
         {/* Top Mobile Logo & Back to Home */}
         <div className="flex items-center justify-between">
           <Link href="/" className="lg:hidden inline-flex items-center gap-2">
+            <img src="/brand-logo.png" alt="UltimaxFX" className="w-8 h-8 rounded-lg object-contain shrink-0" />
             <span className="text-lg font-black tracking-tight text-white">
-              ULTIMAX<span className="text-[#F5A623]">FX</span>
+              Ultimax<span className="text-[#F5A623]">FX</span>
             </span>
           </Link>
 

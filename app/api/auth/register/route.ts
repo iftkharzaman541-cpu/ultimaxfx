@@ -33,7 +33,7 @@ async function sendWelcomeEmail(toEmail: string, fullName: string, username: str
     html: `<div style="margin:0;padding:32px 16px;background:#070B14;font-family:Arial,Helvetica,sans-serif;color:#E2E8F0;">
       <div style="max-width:520px;margin:0 auto;background:#0D1322;border:1px solid rgba(255,255,255,0.09);border-radius:16px;overflow:hidden;">
         <div style="padding:20px 28px;border-bottom:1px solid rgba(255,255,255,0.08);">
-          <span style="font-size:18px;font-weight:800;letter-spacing:1.5px;color:#F5A623;">ULTIMAX</span>
+          <span style="font-size:18px;font-weight:800;letter-spacing:1.5px;color:#F5A623;">UltimaxFX</span>
           <span style="font-size:11px;font-weight:700;letter-spacing:2px;color:#94A3B8;margin-left:4px;">FX</span>
         </div>
         <div style="padding:28px;">

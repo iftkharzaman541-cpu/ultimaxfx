@@ -235,7 +235,7 @@ export default function AdminShell({
         >
           <div>
             <p className="text-[11px] uppercase tracking-[0.2em] text-[#F5A623] font-bold">
-              ULTIMAXFX ADMIN
+              UltimaxFX ADMIN
             </p>
             <h1 className="text-xl font-extrabold text-white mt-1">
               Admin Panel Login
@@ -326,7 +326,7 @@ export default function AdminShell({
             </div>
             <div>
               <span className="font-extrabold text-base tracking-wide text-white">
-                ULTIMAX<span className="text-[#F5A623]">FX</span>
+                Ultimax<span className="text-[#F5A623]">FX</span>
               </span>
               <p className="text-[10px] uppercase tracking-[0.2em] text-slate-400">
                 Admin Menu

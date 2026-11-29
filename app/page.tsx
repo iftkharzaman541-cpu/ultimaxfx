@@ -246,7 +246,8 @@ export default function HomePage() {
         <div className="mx-auto flex max-w-[1380px] items-center justify-between px-4 sm:px-8 lg:px-12 h-16 sm:h-20">
           <div className="flex items-center gap-8 lg:gap-10">
             <a href="#top" className="flex items-center gap-2 group">
-              <span className="text-xl sm:text-2xl font-black tracking-tight text-white">
+              <img src="/brand-logo.png" alt="UltimaxFX" className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-contain shrink-0 group-hover:scale-105 transition-transform" />
+                <span className="text-xl sm:text-2xl font-black tracking-tight text-white">
                 Ultimax<span className="text-[#F5A623]">FX</span>
               </span>
             </a>
@@ -512,10 +513,10 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 7. WHY ULTIMAXFX SECTION */}
+      {/* 7. WHY UltimaxFX SECTION */}
       <section className="py-10 sm:py-12">
         <div className="mx-auto max-w-[1380px] px-4 sm:px-8 lg:px-12">
-          <div className="badge-gold mb-4">WHY ULTIMAXFX</div>
+          <div className="badge-gold mb-4">WHY UltimaxFX</div>
           <h2 className="text-3xl sm:text-3xl font-black tracking-tight text-white">
             A trading partner built on trust
           </h2>
@@ -1008,11 +1009,11 @@ export default function HomePage() {
             {/* Brand Column */}
             <div className="md:col-span-5 space-y-2.5">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#F5A623]/40 bg-[#F5A623]/10 font-black text-[#F5A623]">
-                  U
-                </div>
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#F5A623]/40 bg-[#F5A623]/10 overflow-hidden p-1 shrink-0">
+                    <img src="/brand-logo.png" alt="UltimaxFX" className="w-full h-full object-contain" />
+                  </div>
                 <span className="text-xl font-black tracking-tight text-white">
-                  ULTIMAX<span className="text-[#F5A623]">FX</span>
+                  Ultimax<span className="text-[#F5A623]">FX</span>
                 </span>
               </div>
 
