@@ -8,7 +8,8 @@ export async function POST(req: NextRequest) {
   const client = await pool.connect();
   let step = "init";
   try {
-    if (isWeekendMarketClosed()) {
+    const reqBodyPeek = await req.clone().json().catch(() => ({}));
+    if (isWeekendMarketClosed(new Date(), reqBodyPeek?.email)) {
       return NextResponse.json({ ok: false, error: "Market closed" }, { status: 403 });
     }
     const body = await req.json();

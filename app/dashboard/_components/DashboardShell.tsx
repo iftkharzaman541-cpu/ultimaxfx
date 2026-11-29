@@ -969,47 +969,9 @@ const prevSpotPriceRef = useRef<number | null>(null);
         for (const { pos, exitP } of closedList) {
           const lotForClose = Math.max(0.01, Number((pos as any).lotSize ?? pos.sizeOz ?? 0.01));
           const pnl = computeForexPnlUsd(pos.side, Number(pos.entryPrice || exitP), exitP, lotForClose);
-          void fetch("/api/trades/close", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              userId: Number((user as any)?.id || 0),
-              email: String((user as any)?.email || ""),
-              clientTradeId: String(pos.id),
-              reason: "TP/SL Closed",
-              symbol: "XAUUSD",
-              side: pos.side,
-              entryPrice: Number((pos.entryPrice ?? exitP).toFixed(2)),
-              lotSize: lotForClose,
-              realizedPnl: pnl,
-              exitPrice: Number(exitP.toFixed(2)),
-            }),
-          })
-            .then((r) => r.json())
-            .then((data) => {
-              if (data?.ok && data?.balances) {
-                setUser((prev: any) =>
-                  prev
-                    ? {
-                        ...prev,
-                        id: prev.id || data.userId,
-                        trading_pool: Number(data.balances.trading_pool ?? prev.trading_pool ?? 0),
-                        withdrawable_balance: Number(
-                          data.balances.withdrawable_balance ??
-                            data.balances.available_balance ??
-                            prev.withdrawable_balance ??
-                            0
-                        ),
-                        pool_target: Number(data.balances.pool_target ?? prev.pool_target ?? 0),
-                      }
-                    : prev
-                );
               }
-            })
-            .catch(() => {});
         }
       }
-    }
   }, [activeTab, goldData.price, editingTpSlId, pendingOrders, openPositions]);
 
   useEffect(() => {
@@ -1538,7 +1500,7 @@ const prevSpotPriceRef = useRef<number | null>(null);
 
   const runAction = async (action: string, payload: Record<string, any> = {}, onSuccess?: () => void) => {
     if (!user) return;
-    if (isWeekendMarketClosed() && action !== "deposit_request") {
+    if (isWeekendMarketClosed(new Date(), (user as any)?.email) && action !== "deposit_request") {
       notify("error", "Market closed");
       return;
     }
@@ -3149,7 +3111,12 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
               ? (marginNum * leverage) / (orderType === "Limit" && parsedLimit > 0 ? parsedLimit : p)
               : 0;
 
-            const handlePlaceOrder = (side: "BUY" | "SELL") => {
+            const handlePlaceOrder = (side: "BUY" | "SELL") => { /* handlePlaceOrder_MARKET_GUARD */
+    if (isWeekendMarketClosed(new Date(), (user as any)?.email)) {
+      notify("error", "Market closed");
+      setTradeNotice({ type: "err", text: "Market closed" });
+      return;
+    }
               const __strictNow = Date.now();
               if (orderActionBusyRef.current) return;
               const __lastSideTs = Number(lastSideClickTsRef.current[side] || 0);
@@ -3379,7 +3346,12 @@ const closePositionAtPrice = (posId: string, exitPriceOverride: number, reasonTe
   ]);
 };
 
-const handleClosePosition = (posId: string) => {
+const handleClosePosition = (posId: string) => { /* handleClosePosition_MARKET_GUARD */
+    if (isWeekendMarketClosed(new Date(), (user as any)?.email)) {
+      notify("error", "Market closed");
+      setTradeNotice({ type: "err", text: "Market closed" });
+      return;
+    }
   const idStr = String(posId || "").trim();
   if (!idStr || closingIdsRef.current.has(idStr)) return;
   const target = openPositions.find((x) => String(x.id) === idStr);
@@ -3444,6 +3416,41 @@ const handleClosePosition = (posId: string) => {
 
   const uId = Number((user as any)?.id || 0);
   const uEmail = String((user as any)?.email || "");
+  if (uId) {
+    const closePayload = {
+      userId: uId,
+      email: uEmail,
+      clientTradeId: idStr,
+      ticketCode: idStr,
+      symbol: "XAUUSD",
+      side: target.side,
+      lotSize: lotForClose,
+      entryPrice: Number(target.entryPrice || closeP),
+      exitPrice: Number(closeP.toFixed(2)),
+      realizedPnl: pnl,
+      tradingPool: engineOut.state.tradingPool,
+      availableBalance: engineOut.state.availableBalance,
+      poolTarget: engineOut.state.poolTarget,
+    };
+    const sendCloseSync = async (attempt = 0) => {
+      try {
+        const res = await fetch("/api/trades/close", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify(closePayload),
+        });
+        if (!res.ok && attempt < 2) {
+          setTimeout(() => void sendCloseSync(attempt + 1), 800 * (attempt + 1));
+        }
+      } catch {
+        if (attempt < 2) {
+          setTimeout(() => void sendCloseSync(attempt + 1), 800 * (attempt + 1));
+        }
+      }
+    };
+    void sendCloseSync(0);
+  }
   if (uId) {
     void fetch("/api/trades/close", {
       method: "POST",
