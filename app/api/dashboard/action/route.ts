@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
     const userId = resolveSessionUserId(req, body?.userId);
     if (!userId) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
 
-    const weekendAllowedActions = new Set(["deposit_request", "mark_notifications_read", "save_dashboard_state", "share_referral", "claim_referral"]);
+    const weekendAllowedActions = new Set(["deposit_request", "mark_notifications_read", "save_dashboard_state", "share_referral", "claim_referral", "verify_email", "submit_kyc", "update_profile", "set_wallet", "send_settings_otp", "change_password", "change_email", "toggle_2fa", "update_prefs", "set_pin", "update_notifications"]);
     if (isWeekendMarketClosed() && !weekendAllowedActions.has(String(action || ""))) {
       return NextResponse.json({ ok: false, error: "Market closed" }, { status: 403 });
     }
