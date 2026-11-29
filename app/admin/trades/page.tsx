@@ -273,6 +273,122 @@ export default function AdminTradesPage() {
             </div>
           </div>
 
+          {(() => {
+            let buyCount = 0;
+            let buyLots = 0;
+            let buyPnl = 0;
+            let sellCount = 0;
+            let sellLots = 0;
+            let sellPnl = 0;
+
+            for (const t of openTrades) {
+              const sideUpper = String(t.side || "BUY").toUpperCase();
+              const isSell = sideUpper === "SELL";
+              const lotVal = Math.max(0.01, Number(t.lot_size || 0.01));
+              const entryPx = Number(t.entry_price || 0);
+              const sideMark = marketPrice > 100
+                ? Number((isSell ? marketPrice + 0.25 : marketPrice - 0.25).toFixed(2))
+                : 0;
+              const liveVal = sideMark > 100 && entryPx > 0
+                ? Number(((isSell ? entryPx - sideMark : sideMark - entryPx) * (lotVal / 0.01)).toFixed(2))
+                : Number(t.live_pnl ?? 0);
+
+              if (isSell) {
+                sellCount += 1;
+                sellLots += lotVal;
+                sellPnl += liveVal;
+              } else {
+                buyCount += 1;
+                buyLots += lotVal;
+                buyPnl += liveVal;
+              }
+            }
+
+            const netLots = buyLots - sellLots;
+            const totalLivePnl = buyPnl + sellPnl;
+
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="rounded-2xl bg-[#0D121D] border border-emerald-500/25 p-4 flex flex-col justify-between gap-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                      LIVE BUY VOLUME &amp; P&amp;L
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                      {buyCount} {buyCount === 1 ? "Trade" : "Trades"}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between pt-1">
+                    <div>
+                      <div className="text-[11px] text-slate-400">Total BUY Volume</div>
+                      <div className="text-xl font-extrabold font-mono text-white">{buyLots.toFixed(2)} <span className="text-xs font-semibold text-slate-400">Lots</span></div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[11px] text-slate-400">BUY Live P&amp;L</div>
+                      <div className={`text-xl font-extrabold font-mono ${buyPnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                        {buyPnl >= 0 ? "+" : ""}{buyPnl.toFixed(2)} <span className="text-xs">USD</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-[#0D121D] border border-rose-500/25 p-4 flex flex-col justify-between gap-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-rose-400 animate-pulse" />
+                      LIVE SELL VOLUME &amp; P&amp;L
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                      {sellCount} {sellCount === 1 ? "Trade" : "Trades"}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between pt-1">
+                    <div>
+                      <div className="text-[11px] text-slate-400">Total SELL Volume</div>
+                      <div className="text-xl font-extrabold font-mono text-white">{sellLots.toFixed(2)} <span className="text-xs font-semibold text-slate-400">Lots</span></div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[11px] text-slate-400">SELL Live P&amp;L</div>
+                      <div className={`text-xl font-extrabold font-mono ${sellPnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                        {sellPnl >= 0 ? "+" : ""}{sellPnl.toFixed(2)} <span className="text-xs">USD</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-[#0D121D] border border-[#F5A623]/25 p-4 flex flex-col justify-between gap-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#F5A623] flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-[#F5A623]" />
+                      NET EXPOSURE &amp; TOTAL LIVE P&amp;L
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F5A623]/15 text-[#F5A623] border border-[#F5A623]/30">
+                      {(buyLots + sellLots).toFixed(2)} Total Lots
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between pt-1">
+                    <div>
+                      <div className="text-[11px] text-slate-400">Net Exposure</div>
+                      <div className="text-xl font-extrabold font-mono text-white">
+                        {Math.abs(netLots).toFixed(2)}{" "}
+                        <span className={`text-xs font-bold ${netLots > 0 ? "text-emerald-400" : netLots < 0 ? "text-rose-400" : "text-slate-400"}`}>
+                          {netLots > 0 ? "BUY" : netLots < 0 ? "SELL" : "BALANCED"}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[11px] text-slate-400">Combined Live P&amp;L</div>
+                      <div className={`text-xl font-extrabold font-mono ${totalLivePnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                        {totalLivePnl >= 0 ? "+" : ""}{totalLivePnl.toFixed(2)} <span className="text-xs">USD</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           {(statusTab === "all" || statusTab === "open") && (
             <div className="rounded-2xl bg-[#0D121D] border border-white/10 overflow-hidden">
               <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between">
