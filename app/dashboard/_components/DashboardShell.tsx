@@ -2393,17 +2393,62 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
               )}
 
 
-              <div className="ufx-card rounded-2xl px-4 py-3 flex items-center justify-between gap-4 overflow-x-auto text-xs whitespace-nowrap">
-                <div className="flex items-center gap-6">
-                  <span><strong className="text-slate-200">GBP/USD</strong> <span className="text-white font-mono">1.30262</span> <span className="text-rose-400">-0.01 (-0.42%)</span></span>
-                  <span className="text-slate-700">|</span>
-                  <span><strong className="text-slate-200">USD/JPY</strong> <span className="text-white font-mono">159.091</span> <span className="text-emerald-400">+0.57 (+0.36%)</span></span>
-                  <span className="text-slate-700">|</span>
-                  <span><strong className="text-[#F5A623]">Gold (XAU)</strong> <span className="text-white font-mono">3,651.820</span> <span className="text-emerald-400">+113.64 (+3.21%)</span></span>
-                  <span className="text-slate-700">|</span>
-                  <span><strong className="text-slate-200">S&amp;P 500</strong> <span className="text-white font-mono">7,234.1</span> <span className="text-emerald-400">+84.20 (+1.18%)</span></span>
+              <div className="ufx-card rounded-2xl px-4 py-2.5 flex items-center gap-3 overflow-hidden text-xs whitespace-nowrap group">
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-bold text-[10px] tracking-wider inline-flex items-center gap-1.5 shrink-0 z-10">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
+                  LIVE FEED
+                </span>
+                <div className="relative flex-1 overflow-hidden">
+                  <style dangerouslySetInnerHTML={{ __html: `
+                    @keyframes ufxTickerLtr {
+                      0% { transform: translate3d(-50%, 0, 0); }
+                      100% { transform: translate3d(0%, 0, 0); }
+                    }
+                    .ufx-ticker-ltr-track {
+                      display: flex;
+                      width: max-content;
+                      animation: ufxTickerLtr 28s linear infinite;
+                    }
+                    .group:hover .ufx-ticker-ltr-track {
+                      animation-play-state: paused;
+                    }
+                  ` }} />
+                  <div className="ufx-ticker-ltr-track items-center">
+                    {[0, 1].map((dupIdx) => (
+                      <div key={dupIdx} className="flex items-center gap-5 pr-5">
+                        {[
+                          { cat: "Forex", pair: "GBPUSD", label: "GBP/USD", gold: false },
+                          { cat: "Forex", pair: "USDJPY", label: "USD/JPY", gold: false },
+                          { cat: "Forex", pair: "EURUSD", label: "EUR/USD", gold: false },
+                          { cat: "Forex", pair: "XAUUSD", label: "Gold (XAU)", gold: true },
+                          { cat: "Indices", pair: "US500", label: "S&P 500", gold: false },
+                          { cat: "Indices", pair: "NAS100", label: "NASDAQ 100", gold: false },
+                          { cat: "Crypto", pair: "BTCUSDT", label: "BTC/USDT", gold: false },
+                        ].map((cfg) => {
+                          const list = liveMarketData[cfg.cat] || MARKET_DATA[cfg.cat] || [];
+                          const baseList = MARKET_DATA[cfg.cat] || [];
+                          const row = list.find((r) => r.pair === cfg.pair) || baseList.find((r) => r.pair === cfg.pair);
+                          const baseRow = baseList.find((r) => r.pair === cfg.pair);
+                          const curPriceStr = row?.price || baseRow?.price || "0";
+                          const curNum = Number(String(curPriceStr).replace(/,/g, ""));
+                          const baseNum = Number(String(baseRow?.price || curPriceStr).replace(/,/g, ""));
+                          const diff = Number.isFinite(curNum) && Number.isFinite(baseNum) ? curNum - baseNum : 0;
+                          const isGreen = diff !== 0 ? diff > 0 : Boolean(row?.up ?? baseRow?.up);
+                          return (
+                            <span key={`${dupIdx}-${cfg.pair}`} className="inline-flex items-center gap-2 shrink-0">
+                              <strong className={cfg.gold ? "text-[#F5A623]" : "text-slate-200"}>{cfg.label}</strong>
+                              <span className={`font-mono font-semibold px-1.5 py-0.5 rounded transition-colors duration-300 ${isGreen ? "text-emerald-400 bg-emerald-500/15" : "text-rose-400 bg-rose-500/15"}`}>
+                                {curPriceStr} <span className="text-[10px]">{isGreen ? "▲" : "▼"}</span>
+                              </span>
+                              <span className={isGreen ? "text-emerald-400" : "text-rose-400"}>{row?.change || baseRow?.change || ""}</span>
+                              <span className="text-slate-700 ml-2">|</span>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <span className="px-2 py-0.5 rounded bg-[#F5A623]/15 text-[#F5A623] font-bold text-[10px]">LIVE FEED</span>
               </div>
 
               <div className="ufx-card rounded-2xl p-5 space-y-4">
