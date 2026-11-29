@@ -69,8 +69,47 @@ const DEPOSIT_WALLET_TRC20 = "TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE";
 
 export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<TabId>(initialTab ?? ("signals" as TabId));
-  useEffect(() => { if (initialTab) setActiveTab(initialTab); }, [initialTab]);
+  const getInitialTabFromLocation = (fallback?: TabId): TabId => {
+    if (typeof window !== "undefined") {
+      const clean = window.location.pathname.replace(/\/+$/, "");
+      if (clean === "/dashboard") return "dashboard" as TabId;
+      const parts = clean.split("/").filter(Boolean);
+      const seg = parts[0] === "dashboard" ? parts[1] : parts[0];
+      const allowed: TabId[] = [
+        "dashboard",
+        "signals",
+        "builder",
+        "earnings",
+        "transactions",
+        "referrals",
+        "offers",
+        "wallet",
+        "verification",
+        "profile",
+        "support",
+        "settings",
+        "app",
+      ];
+      if (seg && allowed.includes(seg as TabId)) return seg as TabId;
+    }
+    return fallback ?? ("signals" as TabId);
+  };
+  const [activeTab, setActiveTab] = useState<TabId>(() => getInitialTabFromLocation(initialTab));
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const fromPath = resolveTabFromPath(window.location.pathname);
+      setActiveTab(fromPath);
+      return;
+    }
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const lockedTab = resolveTabFromPath(window.location.pathname);
+    setActiveTab((prev) => (prev === lockedTab ? prev : lockedTab));
+  }, []);
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (window.innerWidth < 1024) {
@@ -676,7 +715,7 @@ const prevSpotPriceRef = useRef<number | null>(null);
         const url = new URL(window.location.href);
         if (url.searchParams.has("tf")) {
           url.searchParams.delete("tf");
-          window.history.replaceState({}, "", url.toString());
+          window.history.replaceState({ ...(window.history.state || {}), tab: activeTab }, "", url.toString());
         }
       }
       if (hydratedRef.current && user?.id) {
@@ -7540,7 +7579,7 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
             <button
               key={m.id}
               type="button"
-              onClick={() => setActiveTab(m.id)}
+              onClick={() => navigateTab(m.id)}
               className={`relative border-0 bg-transparent shadow-none flex flex-col items-center justify-center transition-all duration-300 cursor-pointer ${
                 isSignals
                   ? `-translate-y-1.5 py-1.5 px-3.5 text-[11px] font-extrabold ${
