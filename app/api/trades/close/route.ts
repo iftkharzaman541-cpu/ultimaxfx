@@ -1,3 +1,4 @@
+import { isWeekendMarketClosed } from "@/lib/marketSchedule";
 import { NextRequest, NextResponse } from "next/server";
 import { Pool } from "pg";
 
@@ -7,6 +8,9 @@ export async function POST(req: NextRequest) {
   const client = await pool.connect();
   let step = "init";
   try {
+    if (isWeekendMarketClosed()) {
+      return NextResponse.json({ ok: false, error: "Market closed" }, { status: 403 });
+    }
     const body = await req.json();
     const rawTradeId = Number(body?.tradeId); const tradeId = Number.isInteger(rawTradeId) && rawTradeId > 0 ? rawTradeId : 0;
     const clientTradeId = String(body?.clientTradeId || "").trim();

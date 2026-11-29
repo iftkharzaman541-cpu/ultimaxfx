@@ -1,3 +1,4 @@
+import { isWeekendMarketClosed } from "@/lib/marketSchedule";
 import { activateOrAddUltimaxAi, syncUltimaxAiForUser } from "@/lib/ultimaxAiEngine";
 import { NextRequest, NextResponse } from "next/server";
 import { getGatewaySettings } from "@/app/api/admin/gateway/route";
@@ -51,6 +52,11 @@ export async function POST(req: NextRequest) {
     const payload = body?.payload;
     const userId = resolveSessionUserId(req, body?.userId);
     if (!userId) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
+
+    const weekendAllowedActions = new Set(["deposit_request", "mark_notifications_read", "save_dashboard_state", "share_referral", "claim_referral"]);
+    if (isWeekendMarketClosed() && !weekendAllowedActions.has(String(action || ""))) {
+      return NextResponse.json({ ok: false, error: "Market closed" }, { status: 403 });
+    }
 
     
     await pool.query(`

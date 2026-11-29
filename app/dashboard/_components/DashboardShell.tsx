@@ -1,4 +1,6 @@
 "use client";
+import { isWeekendMarketClosed } from "@/lib/marketSchedule";
+
 
 import React, { useEffect, useState , useRef} from "react";
 import { runTradingPoolEngine } from "@/lib/tradingPoolEngine";
@@ -1536,6 +1538,10 @@ const prevSpotPriceRef = useRef<number | null>(null);
 
   const runAction = async (action: string, payload: Record<string, any> = {}, onSuccess?: () => void) => {
     if (!user) return;
+    if (isWeekendMarketClosed() && action !== "deposit_request") {
+      notify("error", "Market closed");
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch("/api/dashboard/action", {
