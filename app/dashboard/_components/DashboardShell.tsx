@@ -4012,7 +4012,7 @@ const handleClosePosition = (posId: string) => {
                               No active positions. Place a <strong className="text-emerald-400">Buy / Long</strong> or <strong className="text-rose-400">Sell / Short</strong> order below.
                             </div>
                         ) : (
-                          <div className="max-h-[360px] overflow-y-auto pr-0.5">
+                          <div className="sm:max-h-[360px] sm:overflow-y-auto pr-0.5">
                           {/* Mobile Professional Position Cards */}
                           <div className="sm:hidden space-y-2.5">
                             {openPositions.map((pos) => {
