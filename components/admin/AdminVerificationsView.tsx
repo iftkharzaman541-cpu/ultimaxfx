@@ -14,6 +14,22 @@ export default function AdminVerificationsView({
 }) {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [previewUser, setPreviewUser] = useState<any | null>(null);
+  const [loadingDocs, setLoadingDocs] = useState(false);
+
+  const openPreview = async (u: any) => {
+    setPreviewUser(u);
+    if (u.kyc_front_image && u.kyc_back_image) return;
+    setLoadingDocs(true);
+    try {
+      const res = await fetch(`/api/admin/kyc?userId=${u.id}`);
+      const json = await res.json();
+      if (res.ok && json?.user) {
+        setPreviewUser((prev: any) => (prev && prev.id === u.id ? { ...prev, ...json.user } : prev));
+      }
+    } finally {
+      setLoadingDocs(false);
+    }
+  };
 
   const updateKyc = async (userId: number, kycStatus: string, emailVerified?: boolean) => {
     setBusyId(userId);
@@ -59,6 +75,8 @@ export default function AdminVerificationsView({
               Boolean(
                 u.kyc_front_image ||
                   u.kyc_back_image ||
+                  u.has_kyc_front ||
+                  u.has_kyc_back ||
                   u.kyc_doc_number ||
                   u.kyc_doc_type ||
                   u.kyc_status === "Pending"
@@ -74,7 +92,7 @@ export default function AdminVerificationsView({
               );
             }
             return kycUsers.map((u: any) => {
-              const hasDocs = Boolean(u.kyc_front_image || u.kyc_back_image || u.kyc_doc_number);
+              const hasDocs = Boolean(u.kyc_front_image || u.kyc_back_image || u.has_kyc_front || u.has_kyc_back || u.kyc_doc_number);
             return (
               <tr key={u.id}>
                 <td className="py-3.5 pr-3">
@@ -93,7 +111,7 @@ export default function AdminVerificationsView({
                   {hasDocs ? (
                     <button
                       type="button"
-                      onClick={() => setPreviewUser(u)}
+                      onClick={() => openPreview(u)}
                       className="px-3 py-1.5 rounded-lg bg-[#F5A623]/15 hover:bg-[#F5A623]/25 border border-[#F5A623]/40 text-[#F5A623] font-bold text-[11px] transition-all cursor-pointer"
                     >
                       View Front &amp; Back
@@ -150,7 +168,7 @@ export default function AdminVerificationsView({
                   <img src={previewUser.kyc_front_image} alt="ID Front" className="w-full h-60 object-contain rounded-lg bg-black/50 border border-white/5" />
                 ) : (
                   <div className="h-60 rounded-lg bg-black/40 border border-dashed border-white/10 flex items-center justify-center text-xs text-slate-400 px-4 text-center">
-                    {previewUser.kyc_front_image ? `Legacy filename only: ${previewUser.kyc_front_image} (Re-submit to load image)` : "Front image not uploaded"}
+                    {previewUser.kyc_front_image ? `Legacy filename only: ${previewUser.kyc_front_image} (Re-submit to load image)` : loadingDocs ? "Loading front image..." : "Front image not uploaded"}
                   </div>
                 )}
               </div>
@@ -161,7 +179,7 @@ export default function AdminVerificationsView({
                   <img src={previewUser.kyc_back_image} alt="ID Back" className="w-full h-60 object-contain rounded-lg bg-black/50 border border-white/5" />
                 ) : (
                   <div className="h-60 rounded-lg bg-black/40 border border-dashed border-white/10 flex items-center justify-center text-xs text-slate-400 px-4 text-center">
-                    {previewUser.kyc_back_image ? `Legacy filename only: ${previewUser.kyc_back_image} (Re-submit to load image)` : "Back image not uploaded"}
+                    {previewUser.kyc_back_image ? `Legacy filename only: ${previewUser.kyc_back_image} (Re-submit to load image)` : loadingDocs ? "Loading back image..." : "Back image not uploaded"}
                   </div>
                 )}
               </div>
