@@ -105,14 +105,34 @@ export async function POST(req: NextRequest) {
     const curAvail = Number(uRes.rows[0]?.withdrawable_balance ?? 0);
     const curTarget = Number(uRes.rows[0]?.pool_target ?? 0);
 
-    const nextPool =
+    let calcPool = curPool;
+    let calcAvail = curAvail;
+    if (realizedPnl >= 0) {
+      calcAvail = Math.round((curAvail + realizedPnl) * 100) / 100;
+    } else {
+      const loss = Math.abs(realizedPnl);
+      if (curAvail >= loss) {
+        calcAvail = Math.round((curAvail - loss) * 100) / 100;
+      } else {
+        const remainingLoss = loss - Math.max(0, curAvail);
+        calcAvail = 0;
+        calcPool = Math.max(0, Math.round((curPool - remainingLoss) * 100) / 100);
+      }
+    }
+
+    let nextPool =
       body?.tradingPool !== undefined && Number.isFinite(Number(body.tradingPool))
-        ? Math.round(Number(body.tradingPool) * 100) / 100
-        : curPool;
-    const nextAvail =
+        ? Math.max(0, Math.round(Number(body.tradingPool) * 100) / 100)
+        : calcPool;
+    let nextAvail =
       body?.availableBalance !== undefined && Number.isFinite(Number(body.availableBalance))
         ? Math.round(Number(body.availableBalance) * 100) / 100
-        : Math.round((curAvail + realizedPnl) * 100) / 100;
+        : calcAvail;
+
+    if (nextAvail < 0) {
+      nextPool = Math.max(0, Math.round((nextPool + nextAvail) * 100) / 100);
+      nextAvail = 0;
+    }
     const nextTarget =
       body?.poolTarget !== undefined && Number.isFinite(Number(body.poolTarget))
         ? Math.round(Number(body.poolTarget) * 100) / 100

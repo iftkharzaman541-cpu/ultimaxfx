@@ -6275,7 +6275,7 @@ const investmentRows = (Array.isArray(locks) ? locks : []).map((lk: any, idx: nu
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                   <div className="lg:col-span-2 ufx-card rounded-2xl p-6 space-y-4">
                     <p className="text-xs text-slate-400">💳 Available Balance</p>
-                    <p className="text-4xl font-black text-white">${walletAvailableBalance.toFixed(2)}</p>
+                    <p className="text-4xl font-black text-white">${Math.max(0, Number(user.withdrawable_balance || 0)).toFixed(2)}</p>
                     <p className="text-xs text-slate-400">Trading Pool: <strong className="text-[#F5A623]">${walletTradingPool.toFixed(2)}</strong></p>
                     <div className="flex gap-3 pt-2">
                       <button onClick={() => { setDepositNetwork("BEP20"); openFundWithPreset("", "Manual USDT Deposit"); }} className="ufx-gold-btn px-5 py-2.5 rounded-xl text-xs cursor-pointer">↓ Start Trading</button>
