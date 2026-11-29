@@ -1,3 +1,4 @@
+import { syncUltimaxAiForUser } from "@/lib/ultimaxAiEngine";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { Pool } from "pg";
@@ -337,6 +338,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       authenticated: true,
+      ultimaxAi: await syncUltimaxAiForUser(pool, Number(userRes.rows[0].id)).catch(() => null),
       user: {
         id: u.id,
         full_name: u.full_name || u.name || u.username || "Investor",

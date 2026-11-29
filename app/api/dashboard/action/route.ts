@@ -1,3 +1,4 @@
+import { activateOrAddUltimaxAi, syncUltimaxAiForUser } from "@/lib/ultimaxAiEngine";
 import { NextRequest, NextResponse } from "next/server";
 import { getGatewaySettings } from "@/app/api/admin/gateway/route";
 import { Pool } from "pg";
@@ -195,6 +196,14 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: `Minimum withdrawal is $${Number(gwWd.min_withdrawal || 20).toFixed(2)} USDT.` }, { status: 400 });
       }
 
+      const aiPlan = await syncUltimaxAiForUser(pool, Number(userId)).catch(() => null);
+      if (aiPlan && new Date(aiPlan.unlock_at).getTime() > Date.now() && source === "profit") {
+        const dtStr = new Date(aiPlan.unlock_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+        return NextResponse.json(
+          { error: `UltimaxAI 30-day cycle is active until ${dtStr}. You can withdraw available profit after 30 days.` },
+          { status: 400 }
+        );
+      }
       const avail = source === "capital" ? Number(user.trading_pool || 0) : Number(user.withdrawable_balance || 0);
       if (avail <= 0) {
         const lockCheck = await pool.query(
@@ -330,10 +339,15 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "toggle_ai") {
-      if (Number(user.trading_pool || 0) <= 0) return NextResponse.json({ error: "Fund your pool first." }, { status: 400 });
-      const next = !user.ultimax_ai_enabled;
-      await pool.query("UPDATE users SET ultimax_ai_enabled = $1 WHERE id = $2", [next, userId]);
-      return NextResponse.json({ ok: true, message: next ? "UltimaxAI activated." : "UltimaxAI paused." });
+      try {
+        const resAi = await activateOrAddUltimaxAi(pool, Number(userId), payload?.poolAmount);
+        return NextResponse.json({
+          ok: true,
+          message: `UltimaxAI active! ${resAi.addedAmount.toFixed(2)} locked from Trading Pool (Total Locked: ${resAi.totalLocked.toFixed(2)} | 2x Target: ${resAi.twoXTarget.toFixed(2)}).`,
+        });
+      } catch (err: any) {
+        return NextResponse.json({ error: err?.message || "Unable to activate UltimaxAI." }, { status: 400 });
+      }
     }
 
     if (action === "verify_email") {

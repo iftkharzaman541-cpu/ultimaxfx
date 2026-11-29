@@ -407,7 +407,9 @@ const prevSpotPriceRef = useRef<number | null>(null);
         }
       }
       avail = Math.max(0, Number((avail - withdrawnRaw).toFixed(2)));
-      return { walletTradingPool: pool, walletAvailableBalance: avail };
+      const aiLocked = Math.max(0, Number((user as any)?.ultimax_ai_locked ?? 0));
+      const shownPool = Math.max(0, Number((pool - aiLocked).toFixed(2)));
+      return { walletTradingPool: shownPool, walletAvailableBalance: avail };
     }
 
     // Fallback when no closed trade rows are loaded yet:
@@ -2460,47 +2462,158 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
                 <p className="text-xs text-slate-400">Compound locks your profit back into the pool for a term you choose.</p>
               </div>
 
-              <div className="ufx-card rounded-2xl p-5 md:p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
-                <div className="space-y-3 max-w-xl">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-[#F5A623]/15 border border-[#F5A623]/40 flex items-center justify-center text-[#F5A623] text-lg">🤖</div>
-                    <div>
-                      <div className="flex items-center gap-2.5">
-                        <h3 className="text-base font-bold text-white">UltimaxAI</h3>
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${user.ultimax_ai_enabled ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40" : "bg-slate-800 text-slate-400 border border-white/10"}`}>
-                          {user.ultimax_ai_enabled ? "ON" : "OFF"}
-                        </span>
+              <div className="ufx-card rounded-2xl p-6 md:p-7 border border-white/10">
+                {(() => {
+                  const livePool = Number(computeWalletViewBalances().walletTradingPool || 0);
+                  const aiLockedVal = Number((user as any).ultimax_ai_locked || 0);
+                  const isEligible500 = livePool >= 500 || aiLockedVal >= 500;
+                  const belowMin = livePool < 500 && aiLockedVal === 0;
+                  const isActiveShown = isEligible500 && (aiLockedVal > 0 || Boolean(user.ultimax_ai_enabled));
+
+                  if (belowMin) {
+                    return (
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+                        <div className="space-y-4 max-w-xl">
+                          <div className="flex items-center gap-3.5">
+                            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#F5A623] to-[#D97706] flex items-center justify-center text-[#0B0F19] shadow-lg shadow-[#F5A623]/20 shrink-0">
+                              <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                <rect x="4" y="8" width="16" height="11" rx="3" />
+                                <path d="M12 4v4" />
+                                <circle cx="12" cy="3" r="1" fill="currentColor" />
+                                <circle cx="9" cy="13" r="1" fill="currentColor" />
+                                <circle cx="15" cy="13" r="1" fill="currentColor" />
+                                <path d="M9 16h6" />
+                                <path d="M2 13h2" />
+                                <path d="M20 13h2" />
+                              </svg>
+                            </div>
+                            <div className="flex items-center gap-3">
+                              <div>
+                                <h3 className="text-lg font-extrabold text-white leading-tight">UltimaxAI</h3>
+                                <p className="text-xs text-slate-400 mt-0.5">Autonomous signal trading</p>
+                              </div>
+                              <span className="px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-white/[0.04] text-slate-400 border border-white/10">
+                                OFF
+                              </span>
+                            </div>
+                          </div>
+
+                          <p className="text-sm text-slate-400 leading-relaxed">
+                            Takes every signal you qualify for the moment it goes live — running on our servers, so it trades while you sleep.
+                          </p>
+
+                          <div className="space-y-2.5 pt-1">
+                            <div className="flex flex-wrap items-center gap-4">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setToast({
+                                    type: "error",
+                                    text: "Your Trading Pool balance is below $500. You can activate UltimaxAI with a $500 deposit.",
+                                  })
+                                }
+                                className="px-6 py-3 rounded-xl bg-[#5C3D14]/65 hover:bg-[#6E4918]/75 border border-[#F5A623]/25 text-[#A88B63] font-bold text-sm cursor-pointer transition"
+                              >
+                                Fund your pool first
+                              </button>
+                              <span className="text-xs text-slate-400">one-off · 10% of capital</span>
+                            </div>
+                            <div>
+                              <button
+                                type="button"
+                                onClick={() => openFundWithPreset("", "Standard Pool")}
+                                className="text-xs font-semibold text-[#F5A623] hover:text-[#FBBF24] cursor-pointer inline-flex items-center gap-1"
+                              >
+                                Fund your trading pool <span>→</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="hidden sm:flex items-center justify-center pr-2 md:pr-6 shrink-0">
+                          <svg className="w-56 h-36" viewBox="0 0 240 150" fill="none">
+                            <line x1="28" y1="126" x2="94" y2="82" stroke="#F5A623" strokeWidth="2" />
+                            <line x1="94" y1="82" x2="146" y2="96" stroke="#F5A623" strokeWidth="2" />
+                            <line x1="146" y1="96" x2="210" y2="52" stroke="#F5A623" strokeWidth="2" />
+                            <line x1="74" y1="34" x2="94" y2="82" stroke="#38BDF8" strokeOpacity="0.45" strokeWidth="1.3" />
+                            <line x1="74" y1="34" x2="148" y2="42" stroke="#38BDF8" strokeOpacity="0.45" strokeWidth="1.3" />
+                            <line x1="148" y1="42" x2="94" y2="82" stroke="#38BDF8" strokeOpacity="0.45" strokeWidth="1.3" />
+                            <line x1="148" y1="42" x2="210" y2="52" stroke="#38BDF8" strokeOpacity="0.45" strokeWidth="1.3" />
+                            <line x1="146" y1="96" x2="202" y2="124" stroke="#38BDF8" strokeOpacity="0.45" strokeWidth="1.3" />
+
+                            <circle cx="94" cy="82" r="11" fill="#F5A623" fillOpacity="0.22" />
+                            <circle cx="94" cy="82" r="5.5" fill="#F5A623" />
+                            <circle cx="28" cy="126" r="4.5" fill="#F5A623" />
+                            <circle cx="146" cy="96" r="4.5" fill="#F5A623" />
+                            <circle cx="210" cy="52" r="4.5" fill="#F5A623" />
+
+                            <circle cx="74" cy="34" r="4.5" fill="#0B0F19" stroke="#38BDF8" strokeWidth="1.8" />
+                            <circle cx="148" cy="42" r="4.5" fill="#0B0F19" stroke="#38BDF8" strokeWidth="1.8" />
+                            <circle cx="202" cy="124" r="4.5" fill="#0B0F19" stroke="#38BDF8" strokeWidth="1.8" />
+                          </svg>
+                        </div>
                       </div>
-                      <p className="text-xs text-slate-400">Autonomous signal trading</p>
+                    );
+                  }
+
+                  return (
+                    <div className="space-y-3 max-w-2xl">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-[#F5A623]/15 border border-[#F5A623]/40 flex items-center justify-center text-[#F5A623] text-lg">🤖</div>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-base font-bold text-white">UltimaxAI</h3>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${isActiveShown ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40" : "bg-slate-800 text-slate-400 border border-white/10"}`}>
+                              {isActiveShown ? "ACTIVE · LOCKED" : "OFF"}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F5A623]/15 text-[#F5A623] border border-[#F5A623]/30">
+                              Up to 1% Daily · Mon–Fri
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-400">Autonomous 30-day compounding engine · Sat &amp; Sun OFF</p>
+                        </div>
+                      </div>
+                      <p className="text-xs md:text-sm text-slate-300 leading-relaxed">
+                        Locks your current Trading Pool balance for <strong className="text-white">30 days</strong> with automated daily returns (Mon–Fri, Sat–Sun off). Once your profit reaches <strong className="text-[#F5A623]">2x</strong> of your locked capital, your initial capital returns automatically to your Trading Pool while earned profit stays withdrawable after 30 days.
+                      </p>
+                      {(aiLockedVal > 0 || Number((user as any).ultimax_ai_profit || 0) > 0) && (
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
+                          <div className="rounded-xl bg-black/35 border border-white/10 p-2.5">
+                            <p className="text-[10px] text-slate-400 uppercase">Locked Capital</p>
+                            <p className="text-sm font-bold text-white">${aiLockedVal.toFixed(2)}</p>
+                          </div>
+                          <div className="rounded-xl bg-black/35 border border-white/10 p-2.5">
+                            <p className="text-[10px] text-slate-400 uppercase">AI Profit Earned</p>
+                            <p className="text-sm font-bold text-emerald-400">${Number((user as any).ultimax_ai_profit || 0).toFixed(2)}</p>
+                          </div>
+                          <div className="rounded-xl bg-black/35 border border-white/10 p-2.5">
+                            <p className="text-[10px] text-slate-400 uppercase">2x Pool Release</p>
+                            <p className="text-xs font-bold text-[#F5A623]">At ${Number((user as any).ultimax_ai_target || aiLockedVal * 2).toFixed(2)} Total</p>
+                          </div>
+                          <div className="rounded-xl bg-black/35 border border-white/10 p-2.5">
+                            <p className="text-[10px] text-slate-400 uppercase">30-Day Unlock</p>
+                            <p className="text-xs font-bold text-white">{(user as any).ultimax_ai_unlock_at ? new Date((user as any).ultimax_ai_unlock_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "30 Days"}</p>
+                          </div>
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center gap-3 pt-1">
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => runAction("toggle_ai", { poolAmount: livePool })}
+                          className="ufx-gold-btn px-4 py-2.5 rounded-xl text-xs font-bold cursor-pointer"
+                        >
+                          {aiLockedVal > 0 && livePool > 0
+                            ? `Add $${livePool.toFixed(2)} Pool to UltimaxAI`
+                            : aiLockedVal > 0
+                            ? "UltimaxAI Active"
+                            : "Activate UltimaxAI (30 Days)"}
+                        </button>
+                        <span className="text-xs text-slate-400">30-Day Lock · Sat–Sun Off · 2x Capital Return</span>
+                      </div>
                     </div>
-                  </div>
-                  <p className="text-xs md:text-sm text-slate-300 leading-relaxed">
-                    Takes every signal you qualify for the moment it goes live — running on our servers, so it trades while you sleep.
-                  </p>
-                  <div className="flex flex-wrap items-center gap-3 pt-1">
-                    {user.trading_pool > 0 ? (
-                      <button onClick={() => runAction("toggle_ai")} disabled={submitting} className="ufx-gold-btn px-4 py-2.5 rounded-xl text-xs">
-                        {user.ultimax_ai_enabled ? "Pause UltimaxAI" : "Activate UltimaxAI"}
-                      </button>
-                    ) : (
-                      <button onClick={() => openFundWithPreset("", "Standard Pool")} className="px-4 py-2.5 rounded-xl bg-[#2A1D0D] border border-[#F5A623]/40 text-[#F5A623] font-bold text-xs">
-                        Fund your pool first
-                      </button>
-                    )}
-                    <span className="text-xs text-slate-400">one-off · 10% of capital</span>
-                  </div>
-                </div>
-                <div className="hidden md:flex items-center justify-center pr-6 ufx-float">
-                  <svg width="160" height="110" viewBox="0 0 160 110" fill="none">
-                    <line x1="25" y1="85" x2="75" y2="55" stroke="#F5A623" strokeWidth="1.5" strokeOpacity="0.6" />
-                    <line x1="75" y1="55" x2="130" y2="25" stroke="#38BDF8" strokeWidth="1.5" strokeOpacity="0.5" />
-                    <line x1="75" y1="55" x2="140" y2="85" stroke="#F5A623" strokeWidth="1.5" strokeOpacity="0.6" />
-                    <circle cx="25" cy="85" r="4" fill="#F5A623" />
-                    <circle cx="75" cy="55" r="7" fill="#F5A623" />
-                    <circle cx="130" cy="25" r="4" stroke="#38BDF8" strokeWidth="2" fill="#07090F" />
-                    <circle cx="140" cy="85" r="4" stroke="#38BDF8" strokeWidth="2" fill="#07090F" />
-                  </svg>
-                </div>
+                  );
+                })()}
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

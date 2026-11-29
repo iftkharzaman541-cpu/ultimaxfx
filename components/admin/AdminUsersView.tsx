@@ -76,6 +76,7 @@ export default function AdminUsersView({
   };
   const [editing, setEditing] = useState<AdminUser | null>(null);
   const [viewing, setViewing] = useState<any | null>(null);
+  const [aiModalUser, setAiModalUser] = useState<any | null>(null);
   const [historyUser, setHistoryUser] = useState<any>(null);
   const [adminWalletInput, setAdminWalletInput] = useState("");
   const [adminWalletLabelInput, setAdminWalletLabelInput] = useState("");
@@ -326,6 +327,13 @@ export default function AdminUsersView({
                   >
                     View
                   </button>
+                    <button
+                      type="button"
+                      onClick={() => setAiModalUser(u)}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${u.ultimax_ai_enabled || Number(u.ultimax_ai_locked || 0) > 0 ? "bg-[#F5A623]/20 text-[#F5A623] border-[#F5A623]/50 hover:bg-[#F5A623]/30" : "bg-slate-800/80 text-slate-300 border-white/10 hover:bg-slate-700"}`}
+                    >
+                      UltimaxAI
+                    </button>
                   <button
                     onClick={() => openEdit(u)}
                     className="px-3 py-1.5 rounded-lg bg-[#F5A623]/15 border border-[#F5A623]/40 text-[#F5A623] font-bold text-[11px] cursor-pointer"
@@ -758,6 +766,91 @@ export default function AdminUsersView({
                 className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#F5A623] to-[#D9820B] text-[#07090F] font-extrabold text-xs"
               >
                 Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {aiModalUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="w-full max-w-2xl rounded-2xl border border-[#F5A623]/35 bg-[#0D1117] p-6 text-white shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div>
+                <h3 className="text-lg font-bold text-white">UltimaxAI — {aiModalUser.username || aiModalUser.email}</h3>
+                <p className="text-xs text-slate-400">User ID #{aiModalUser.id} · 30-Day Lock · Mon–Fri Accrual (0.5%–0.7% actual / up to 1% display)</p>
+              </div>
+              <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${aiModalUser.ultimax_ai_enabled || Number(aiModalUser.ultimax_ai_locked || 0) > 0 ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40" : "bg-slate-800 text-slate-400 border border-white/10"}`}>
+                {aiModalUser.ultimax_ai_enabled || Number(aiModalUser.ultimax_ai_locked || 0) > 0 ? "ON / ACTIVE" : "OFF"}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3.5">
+                <p className="text-[11px] text-slate-400">UltimaxAI On Date &amp; Time</p>
+                <p className="text-sm font-bold text-white mt-1">
+                  {aiModalUser.ultimax_ai_started_at ? new Date(aiModalUser.ultimax_ai_started_at).toLocaleString() : "Not Activated Yet"}
+                </p>
+              </div>
+
+              <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3.5">
+                <p className="text-[11px] text-slate-400">30 Days Complete Date</p>
+                <p className="text-sm font-bold text-[#F5A623] mt-1">
+                  {aiModalUser.ultimax_ai_unlock_at ? new Date(aiModalUser.ultimax_ai_unlock_at).toLocaleString() : "—"}
+                </p>
+              </div>
+
+              <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3.5">
+                <p className="text-[11px] text-slate-400">Locked Amount (Hidden from Trading Pool)</p>
+                <p className="text-sm font-bold text-white mt-1">
+                  ${Number(aiModalUser.ultimax_ai_locked || 0).toFixed(2)}
+                </p>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Current Trading Pool: ${Number(aiModalUser.trading_pool || 0).toFixed(2)}
+                </p>
+              </div>
+
+              <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3.5">
+                <p className="text-[11px] text-slate-400">2x Target &amp; Completion</p>
+                <p className="text-sm font-bold text-emerald-400 mt-1">
+                  2x Total: ${Number(aiModalUser.ultimax_ai_target || Number(aiModalUser.ultimax_ai_locked || 0) * 2).toFixed(2)}
+                </p>
+                <p className="text-[11px] text-slate-300 mt-0.5">
+                  Earned Profit: ${Number(aiModalUser.ultimax_ai_profit || 0).toFixed(2)}
+                  {aiModalUser.ultimax_ai_doubled_at ? ` · 2x Done on ${new Date(aiModalUser.ultimax_ai_doubled_at).toLocaleDateString()}` : " · Pending 2x"}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+              {(aiModalUser.ultimax_ai_enabled || Number(aiModalUser.ultimax_ai_locked || 0) > 0) ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await fetch("/api/admin/users", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ action: "turn_off_ultimax_ai", userId: aiModalUser.id }),
+                    });
+                    const d = await res.json();
+                    if (d.ok) {
+                      setAiModalUser(null);
+                      window.location.reload();
+                    } else {
+                      alert(d.error || "Failed to turn OFF UltimaxAI");
+                    }
+                  }}
+                  className="px-4 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-xs font-bold text-rose-300 cursor-pointer"
+                >
+                  Turn OFF UltimaxAI &amp; Return Pool
+                </button>
+              ) : <span />}
+              <button
+                type="button"
+                onClick={() => setAiModalUser(null)}
+                className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white cursor-pointer"
+              >
+                Close
               </button>
             </div>
           </div>

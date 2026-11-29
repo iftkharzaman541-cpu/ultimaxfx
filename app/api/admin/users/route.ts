@@ -1,3 +1,4 @@
+import { adminTurnOffUltimaxAi } from "@/lib/ultimaxAiEngine";
 import bcrypt from "bcryptjs";
 import { requireAdmin } from "@/lib/adminAuth";
 import { NextRequest, NextResponse } from "next/server";
@@ -27,6 +28,14 @@ export async function POST(req: NextRequest) {
     }
 
     const pool = getPool();
+
+
+    if (String(body?.action || "") === "turn_off_ultimax_ai") {
+      const uid = Number(body?.userId || body?.id);
+      if (!uid) return NextResponse.json({ ok: false, error: "Invalid userId" }, { status: 400 });
+      const resOff = await adminTurnOffUltimaxAi(pool, uid);
+      return NextResponse.json({ ok: true, message: `UltimaxAI turned OFF ($${resOff.returnedAmount.toFixed(2)} returned to Trading Pool)` });
+    }
     await ensureAdminSchema(pool);
     await pool.query(`
       CREATE TABLE IF NOT EXISTS ufx_user_logs (

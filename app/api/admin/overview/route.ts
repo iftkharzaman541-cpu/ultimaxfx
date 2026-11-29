@@ -1,3 +1,4 @@
+import { ensureUltimaxAiSchema } from "@/lib/ultimaxAiEngine";
 import { requireAdmin } from "@/lib/adminAuth";
 import { NextRequest, NextResponse } from "next/server";
 import { getPool, ensureAdminSchema } from "../_db";
@@ -9,6 +10,7 @@ export async function GET(req: NextRequest) {
   try {
     const pool = getPool();
     await ensureAdminSchema(pool);
+      await ensureUltimaxAiSchema(pool);
 
     const usersRes = await pool.query(`
       SELECT
@@ -30,6 +32,12 @@ export async function GET(req: NextRequest) {
         COALESCE(withdrawal_wallet, '') AS withdrawal_wallet,
         COALESCE(withdrawal_wallet_label, '') AS withdrawal_wallet_label,
         COALESCE(ultimax_ai_enabled, false) AS ultimax_ai_enabled,
+          COALESCE(ultimax_ai_locked, 0)::float AS ultimax_ai_locked,
+          COALESCE(ultimax_ai_profit, 0)::float AS ultimax_ai_profit,
+          COALESCE(ultimax_ai_target, 0)::float AS ultimax_ai_target,
+          ultimax_ai_started_at,
+          ultimax_ai_unlock_at,
+          ultimax_ai_doubled_at,
         COALESCE(is_blocked, false) AS is_blocked,
         created_at
       FROM users
