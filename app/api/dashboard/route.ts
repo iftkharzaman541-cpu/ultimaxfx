@@ -395,7 +395,17 @@ export async function GET(req: NextRequest) {
             if (row?.notif_id) readSet.add(String(row.notif_id));
           }
         } catch {}
-        const items: Array<{ id: string; unread: boolean; title: string; body: string; time?: string }> = [];
+        const fmtNotifTime = (raw: any) => {
+          const d = raw ? new Date(raw) : new Date();
+          if (Number.isNaN(d.getTime())) return "";
+          return d.toLocaleString("en-US", {
+            month: "short",
+            day: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          });
+        };
+        const items: Array<{ id: string; unread: boolean; title: string; body: string; time?: string; createdAtMs?: number }> = [];
         try {
           const sigRes = await pool.query(
             `SELECT
@@ -405,26 +415,26 @@ export async function GET(req: NextRequest) {
                COALESCE(live_signal_tp, target_price, 0)::float AS tp_price,
                COALESCE(live_signal_sl, 0)::float AS sl_price,
                updated_at
-             FROM ufx_gold_chart_control
-             ORDER BY id DESC LIMIT 1`
+             FROM admin_chart_controls
+             WHERE id = 1
+             LIMIT 1`
           );
           const sigRow = sigRes.rows?.[0];
-          if (sigRow && sigRow.live_signal_active) {
-            const side = String(sigRow.side || "BUY").toUpperCase() === "SELL" ? "SELL" : "BUY";
+          if (sigRow?.live_signal_active) {
+            const side = String(sigRow.side || "BUY").toUpperCase();
             const entryPrice = Number(sigRow.entry_price || 0);
             const tpPrice = Number(sigRow.tp_price || 0);
             const slPrice = Number(sigRow.sl_price || 0);
             const sigId = `ufx_sig_${side}-${entryPrice}-${tpPrice}-${slPrice}`;
-            const sigTime = sigRow.updated_at
-              ? new Date(sigRow.updated_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-              : new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+            const sigMs = sigRow.updated_at ? new Date(sigRow.updated_at).getTime() : Date.now();
             items.push({
               id: sigId,
               unread: !readSet.has(sigId),
               title: `📡 ${side} Signal Active`,
               body: `XAU/USD ${side}${entryPrice > 0 ? ` @ ${entryPrice.toFixed(2)}` : ""}${tpPrice > 0 ? ` | TP ${tpPrice.toFixed(2)}` : ""}${slPrice > 0 ? ` | SL ${slPrice.toFixed(2)}` : ""}. Open Signals to trade.`,
-              time: sigTime,
-            } as any);
+              time: fmtNotifTime(sigRow.updated_at || new Date()),
+              createdAtMs: sigMs,
+            });
           }
         } catch {}
         try {
@@ -437,23 +447,30 @@ export async function GET(req: NextRequest) {
           for (const r of logRes.rows || []) {
             const act = String(r.action_type || "Account Update");
             const det = String(r.details || "").replace(/\|/g, " · ");
+            const logMs = r.created_at ? new Date(r.created_at).getTime() : 0;
             items.push({
               id: `ufx_log_${r.id}`,
               unread: !readSet.has(`ufx_log_${r.id}`),
               title: `🔔 ${act}`,
-              body: det || `Updated at ${r.created_at ? new Date(r.created_at).toISOString() : "just now"}`,
+              body: det || "Account updated",
+              time: fmtNotifTime(r.created_at),
+              createdAtMs: logMs,
             });
           }
         } catch {}
-        for (const t of (Array.isArray(txRows) ? txRows : []).slice(0, 5)) {
+        for (const t of (Array.isArray(txRows) ? txRows : []).slice(0, 10)) {
           const __txId = `ufx_tx_${t.id ?? t.tx_hash ?? t.created_at ?? Math.random()}`;
-            items.push({
-              id: __txId,
-              unread: readSet.has(__txId) ? false : (String(t.status || "").toLowerCase() !== "approved"),
+          const txMs = t.created_at ? new Date(t.created_at).getTime() : 0;
+          items.push({
+            id: __txId,
+            unread: readSet.has(__txId) ? false : (String(t.status || "").toLowerCase() !== "approved"),
             title: `💳 ${t.type || "Transaction"} (${t.status || "Updated"})`,
             body: `${Number(t.amount || 0).toFixed(2)} USDT${t.network ? ` · ${t.network}` : ""}`,
+            time: fmtNotifTime(t.created_at),
+            createdAtMs: txMs,
           });
         }
+        items.sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
         return items.slice(0, 20);
       })(),
       locks: lockRows,

@@ -1377,6 +1377,7 @@ const prevSpotPriceRef = useRef<number | null>(null);
               unread: Boolean(n?.unread ?? true),
               title: String(n?.title || "Notification"),
               body: String(n?.body || ""),
+              time: n?.time ? String(n.time) : "",
             };
           })
           .filter((x: DashboardNotif | null): x is DashboardNotif => Boolean(x));
