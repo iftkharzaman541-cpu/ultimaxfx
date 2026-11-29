@@ -192,7 +192,7 @@ export async function POST(req: NextRequest) {
     let computedTarget = Number(body?.targetPrice || 0);
     const base = startPrice > 0 ? startPrice : 3600;
     if (!hasTarget) {
-      const continuousSpan = Math.max(2, stepPerSec * durationSec);
+      const continuousSpan = Number((Math.min(0.14, Math.max(0.04, Number(body?.pace || 0.10))) * durationSec).toFixed(2));
       computedTarget = direction === "BUY" ? Number((base + continuousSpan).toFixed(2)) : Number(Math.max(1, base - continuousSpan).toFixed(2));
     } else if (direction === "BUY" && startPrice > 0 && computedTarget <= startPrice) {
       return NextResponse.json({ error: "BUY target must be above current price ($" + startPrice.toFixed(2) + "). Use Hit Target SELL for lower target." }, { status: 400 });

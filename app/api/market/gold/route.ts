@@ -195,9 +195,36 @@ function computeSmoothController(livePrice: number, ctrl: ChartControlRow | null
   if (elapsedSec < durationSec) {
     const t = elapsedSec / durationSec;
     const span = targetPrice - startPrice;
-    const val = startPrice + span * easeCosine(t);
+    const dirSign = span >= 0 ? 1 : -1;
+    const totalAbsSpan = Math.abs(span);
+
+    // Each 3.2s cycle: 2.0s move +0.100 in direction, then 1.2s pullback -0.020 (net +0.080/cycle)
+    const cycleSec = 3.2;
+    const completedCycles = Math.floor(elapsedSec / cycleSec);
+    const remSec = elapsedSec - completedCycles * cycleSec;
+
+    // Scale cycle step smoothly if a specific distant target was set, otherwise exact 0.100 / 0.020
+    const expectedCycles = Math.max(1, durationSec / cycleSec);
+    const scale = totalAbsSpan > expectedCycles * 0.16 ? totalAbsSpan / (expectedCycles * 0.08) : 1;
+    const forwardStep = 0.10 * scale;
+    const pullbackStep = 0.02 * scale;
+    const netPerCycle = forwardStep - pullbackStep;
+
+    let legOffset = 0;
+    if (remSec <= 2.0) {
+      const u = remSec / 2.0;
+      legOffset = forwardStep * Math.sin(Math.PI * 0.5 * u);
+    } else {
+      const u = (remSec - 2.0) / 1.2;
+      legOffset = forwardStep - pullbackStep * Math.sin(Math.PI * 0.5 * u);
+    }
+
+    const rawOffset = completedCycles * netPerCycle + legOffset;
+    const clampedOffset = Math.min(totalAbsSpan, rawOffset);
+    const val = startPrice + dirSign * clampedOffset;
+
     return {
-      price: Number(val.toFixed(2)),
+      price: Number(val.toFixed(3)),
       phase: "moving_to_target" as const,
       progressPct: Math.min(100, Math.round(t * 100)),
       remainingSec: Math.max(0, Math.ceil(durationSec - elapsedSec)),
@@ -205,7 +232,7 @@ function computeSmoothController(livePrice: number, ctrl: ChartControlRow | null
     };
   }
 
-  if (returnMode === "return_smooth") {
+    if (returnMode === "return_smooth") {
     const retElapsed = elapsedSec - durationSec;
     if (retElapsed < durationSec) {
       const t = retElapsed / durationSec;
