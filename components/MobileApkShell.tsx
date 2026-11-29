@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 export function MobileAutoApkPopup() {
+  return null;
   const [open, setOpen] = useState(false);
 
   const [dismissed, setDismissed] = useState(false);
