@@ -515,7 +515,7 @@ export async function GET(req: NextRequest) {
                         COALESCE(closed_at, updated_at, created_at) DESC, id DESC
              ) sub
              ORDER BY COALESCE(closed_at, updated_at, created_at) DESC, id DESC
-             LIMIT 200`,
+             LIMIT 2000`,
             [u.id]
           );
           return (tRes.rows || []).map((r: any) => {
