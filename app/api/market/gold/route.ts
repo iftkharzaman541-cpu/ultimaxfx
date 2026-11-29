@@ -81,6 +81,18 @@ async function ensureControlSchema(pool: any) {
       ADD COLUMN IF NOT EXISTS live_schedule_time VARCHAR(20) DEFAULT '',
       ADD COLUMN IF NOT EXISTS waiting_mode BOOLEAN DEFAULT FALSE
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS ufx_gold_custom_candles (
+      tf VARCHAR(16) NOT NULL,
+      bucket_time BIGINT NOT NULL,
+      o DOUBLE PRECISION NOT NULL,
+      h DOUBLE PRECISION NOT NULL,
+      l DOUBLE PRECISION NOT NULL,
+      c DOUBLE PRECISION NOT NULL,
+      updated_at TIMESTAMP DEFAULT NOW(),
+      PRIMARY KEY (tf, bucket_time)
+    )
+  `);
 }
 
 async function fetchBinanceGold(tf: string) {
@@ -278,30 +290,108 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const syncedCandles = candles.map((c, idx) => {
-      if (idx !== candles.length - 1) return c;
-      const prevClose = idx > 0 ? Number(candles[idx - 1].c) : Number(c.o);
-      const anchorOpen = calc.phase !== "live" && Number.isFinite(prevClose) && prevClose > 0
-        ? Number(prevClose.toFixed(2))
-        : Number(c.o);
-      // Cap extreme controlled candle wick excursion so chart scale never snaps/erases history
+    // Load previously saved controlled candles so refreshes never wipe chart-controller candles
+    const savedMap = new Map<number, { o: number; h: number; l: number; c: number }>();
+    try {
+      const minBucket = candles.length > 0 ? Number((candles[0] as any).openTime || (candles[0] as any).time || (candles[0] as any).t || 0) : 0;
+      const savedRes = await pool.query(
+        "SELECT bucket_time::bigint AS bucket_time, o, h, l, c FROM ufx_gold_custom_candles WHERE tf = $1 AND bucket_time >= $2 ORDER BY bucket_time ASC",
+        [tf, minBucket]
+      );
+      for (const row of savedRes.rows || []) {
+        const bt = Number(row.bucket_time || 0);
+        if (bt > 0) {
+          savedMap.set(bt, {
+            o: Number(row.o),
+            h: Number(row.h),
+            l: Number(row.l),
+            c: Number(row.c),
+          });
+        }
+      }
+    } catch {}
+
+    // Overlay saved historical controlled candles first
+    const mergedBase = candles.map((candle) => {
+      const bt = Number((candle as any).openTime || (candle as any).time || (candle as any).t || 0);
+      const saved = bt > 0 ? savedMap.get(bt) : undefined;
+      if (!saved) return candle;
+      return {
+        ...candle,
+        o: Number(saved.o.toFixed(2)),
+        h: Number(saved.h.toFixed(2)),
+        l: Number(saved.l.toFixed(2)),
+        c: Number(saved.c.toFixed(2)),
+      };
+    });
+
+    const syncedCandles = mergedBase.map((c, idx) => {
+      if (idx !== mergedBase.length - 1) return c;
+      const bt = Number((c as any).openTime || (c as any).time || (c as any).t || 0);
+      const prevClose = idx > 0 ? Number(mergedBase[idx - 1].c) : Number(c.o);
+      const existingSaved = bt > 0 ? savedMap.get(bt) : undefined;
+
+      if (calc.phase === "live") {
+        // If this current bucket already had controlled ticks, preserve its continuity instead of snapping back
+        if (existingSaved) {
+          const curClose = Number(calc.price.toFixed(2));
+          const nextH = Number(Math.max(existingSaved.h, curClose).toFixed(2));
+          const nextL = Number(Math.min(existingSaved.l, curClose).toFixed(2));
+          return {
+            ...c,
+            o: Number(existingSaved.o.toFixed(2)),
+            h: nextH,
+            l: nextL,
+            c: curClose,
+          };
+        }
+        return c;
+      }
+
+      const anchorOpen = existingSaved
+        ? Number(existingSaved.o.toFixed(2))
+        : (Number.isFinite(prevClose) && prevClose > 0 ? Number(prevClose.toFixed(2)) : Number(c.o));
+
       const maxExcursion = 2.4;
       const boundedPrice = Math.max(
         anchorOpen - maxExcursion,
         Math.min(anchorOpen + maxExcursion, calc.price)
       );
+      const curClose = Number(boundedPrice.toFixed(2));
       const minWickSpan = 0.45;
-      const rawH = Math.max(anchorOpen, boundedPrice);
-      const rawL = Math.min(anchorOpen, boundedPrice);
-      const pad = rawH - rawL < minWickSpan ? 0.22 : 0.05;
+      const baseH = existingSaved ? Math.max(existingSaved.h, anchorOpen, curClose) : Math.max(anchorOpen, curClose);
+      const baseL = existingSaved ? Math.min(existingSaved.l, anchorOpen, curClose) : Math.min(anchorOpen, curClose);
+      const pad = baseH - baseL < minWickSpan ? 0.22 : 0.02;
+      const finalH = Number((baseH + pad).toFixed(2));
+      const finalL = Number(Math.max(0.01, baseL - pad).toFixed(2));
+
       return {
         ...c,
         o: anchorOpen,
-        c: Number(boundedPrice.toFixed(2)),
-        h: Number((rawH + pad).toFixed(2)),
-        l: Number(Math.max(0.01, rawL - pad).toFixed(2)),
+        c: curClose,
+        h: finalH,
+        l: finalL,
       };
     });
+
+    // Persist active controlled candle into PostgreSQL so it stays permanently across refreshes
+    if (syncedCandles.length > 0 && calc.phase !== "live") {
+      const lastC = syncedCandles[syncedCandles.length - 1] as any;
+      const bt = Number(lastC?.openTime || lastC?.time || lastC?.t || 0);
+      if (bt > 0) {
+        pool.query(
+          `INSERT INTO ufx_gold_custom_candles (tf, bucket_time, o, h, l, c, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, NOW())
+           ON CONFLICT (tf, bucket_time)
+           DO UPDATE SET
+             h = GREATEST(ufx_gold_custom_candles.h, EXCLUDED.h),
+             l = LEAST(ufx_gold_custom_candles.l, EXCLUDED.l),
+             c = EXCLUDED.c,
+             updated_at = NOW()`,
+          [tf, bt, Number(lastC.o), Number(lastC.h), Number(lastC.l), Number(lastC.c)]
+        ).catch(() => {});
+      }
+    }
 
     const changePct = ticker.open24h > 0
       ? Number((((calc.price - ticker.open24h) / ticker.open24h) * 100).toFixed(2))
