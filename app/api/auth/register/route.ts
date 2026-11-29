@@ -92,12 +92,7 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!referralCode) {
-      return NextResponse.json(
-        { error: "A valid referral / invite code is required to register." },
-        { status: 400 }
-      );
-    }
+
 
     const pool = getPool();
     if (!pool) {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, UserPlus, ArrowLeft } from "lucide-react";
@@ -23,6 +23,26 @@ export default function RegisterPage() {
   );
   const [phone, setPhone] = useState("");
   const [referralCode, setReferralCode] = useState("");
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const fromQuery = (
+        params.get("ref") ||
+        params.get("invite") ||
+        params.get("code") ||
+        params.get("referral") ||
+        ""
+      ).trim();
+      if (fromQuery) {
+        setReferralCode(fromQuery);
+        return;
+      }
+      const match = window.location.pathname.match(/\/register\/([^/?#]+)/i);
+      if (match && match[1]) {
+        setReferralCode(decodeURIComponent(match[1]).trim());
+      }
+    } catch {}
+  }, []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -195,16 +215,11 @@ export default function RegisterPage() {
               </label>
               <input
                 type="text"
-                required
                 value={referralCode}
                 onChange={(e) => setReferralCode(e.target.value)}
-                placeholder="Enter your invite code"
+                placeholder="Optional"
                 className="w-full rounded-xl border border-[#20293E] bg-[#0B101C] px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-[#F5A623] transition"
               />
-              <p className="mt-1.5 text-[11px] text-slate-500">
-                UltimaxFX is invite-only — a referral code is required to
-                register.
-              </p>
             </div>
 
             <button
