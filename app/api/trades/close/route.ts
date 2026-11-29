@@ -123,7 +123,8 @@ export async function POST(req: NextRequest) {
     );
 
     const tier = nextPool + nextAvail >= 1000 ? "Prime" : "Standard";
-    const ticketCode = `UFX-TKT-${Date.now().toString(36).toUpperCase()}-${userId}-${Math.floor(100 + Math.random() * 900)}`;
+    const incomingTicket = String(body?.ticketCode || clientTradeId || "").trim();
+    const ticketCode = incomingTicket || `UFX-TKT-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 
     let updatedCount = 0;
     step = "upd_by_id"; if (tradeId > 0) {
@@ -191,37 +192,47 @@ export async function POST(req: NextRequest) {
       const byOpenMatch = await client.query(
         `UPDATE trades
          SET status = 'CLOSED',
-             close_reason = $1,
-             ticket_code = COALESCE(NULLIF(ticket_code, ''), $2),
-             exit_price = CASE WHEN $3 > 0 THEN $3 ELSE exit_price END,
-             pnl = $4,
-             trading_pool_after = $5,
-             available_balance_after = $6,
-             pool_target_after = $7,
+             close_reason = $1::text,
+             ticket_code = COALESCE(NULLIF(ticket_code, ''), $2::text),
+             exit_price = CASE WHEN $3::numeric > 0 THEN $3::numeric ELSE exit_price END,
+             pnl = $4::numeric,
+             trading_pool_after = $5::numeric,
+             available_balance_after = $6::numeric,
+             pool_target_after = $7::numeric,
              updated_at = NOW(),
              closed_at = NOW()
          WHERE id = (
            SELECT id FROM trades
-           WHERE user_id = $8 AND UPPER(status) = 'OPEN' AND UPPER(side) = UPPER($9)
-             AND ABS(COALESCE(entry_price, 0) - $10) < 0.05
+           WHERE user_id = $8::integer AND UPPER(status) = 'OPEN' AND UPPER(side) = UPPER($9::text)
+             AND ABS(COALESCE(entry_price::numeric, 0) - $10::numeric) < 0.05
            ORDER BY id DESC LIMIT 1
          )`,
         [
-          closeReason,
-          ticketCode,
-          exitPrice,
-          realizedPnl,
-          nextPool,
-          nextAvail,
-          nextTarget,
-          userId,
-          side,
-          entryPrice,
+          String(closeReason),
+          String(ticketCode),
+          Number(exitPrice || 0),
+          Number(realizedPnl || 0),
+          Number(nextPool || 0),
+          Number(nextAvail || 0),
+          Number(nextTarget || 0),
+          Math.round(Number(userId)),
+          String(side),
+          Number(entryPrice || 0),
         ]
       );
       updatedCount = byOpenMatch.rowCount ?? 0;
     }
-    step = "insert_closed"; if (updatedCount === 0) {
+    step = "insert_closed";
+    if (updatedCount === 0 && clientTradeId) {
+      const existingClosed = await client.query(
+        `SELECT id FROM trades WHERE user_id = $1 AND client_trade_id = $2 AND UPPER(COALESCE(status, '')) = 'CLOSED' LIMIT 1`,
+        [userId, clientTradeId]
+      );
+      if ((existingClosed.rowCount ?? 0) > 0) {
+        updatedCount = existingClosed.rowCount ?? 1;
+      }
+    }
+    if (updatedCount === 0) {
       await client.query(
         `INSERT INTO trades
            (user_id, client_trade_id, symbol, side, lot_size, entry_price, exit_price, status, close_reason, pnl, trading_pool_after, available_balance_after, pool_target_after, ticket_code, created_at, updated_at, closed_at)

@@ -506,10 +506,15 @@ export async function GET(req: NextRequest) {
       closedTrades: await (async () => {
         try {
           const tRes = await pool.query(
-            `SELECT id, ticket_code, client_trade_id, symbol, side, lot_size, entry_price, exit_price, pnl, close_reason, trading_pool_after, available_balance_after, created_at, closed_at
-             FROM trades
-             WHERE user_id = $1 AND UPPER(COALESCE(status, '')) = 'CLOSED'
-             ORDER BY COALESCE(closed_at, updated_at, created_at) DESC
+            `SELECT * FROM (
+               SELECT DISTINCT ON (COALESCE(NULLIF(client_trade_id, ''), NULLIF(ticket_code, ''), CAST(id AS TEXT)))
+                      id, ticket_code, client_trade_id, symbol, side, lot_size, entry_price, exit_price, pnl, close_reason, trading_pool_after, available_balance_after, created_at, updated_at, closed_at
+               FROM trades
+               WHERE user_id = $1 AND UPPER(COALESCE(status, '')) = 'CLOSED'
+               ORDER BY COALESCE(NULLIF(client_trade_id, ''), NULLIF(ticket_code, ''), CAST(id AS TEXT)),
+                        COALESCE(closed_at, updated_at, created_at) DESC, id DESC
+             ) sub
+             ORDER BY COALESCE(closed_at, updated_at, created_at) DESC, id DESC
              LIMIT 200`,
             [u.id]
           );

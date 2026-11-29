@@ -162,13 +162,15 @@ export default function AdminTradesPage() {
       : Number(t.live_pnl ?? 0);
     const pnlVal = isOpen ? computedLivePnl : Number(t.pnl ?? 0);
     const pnlPositive = pnlVal >= 0;
+    const singleTicketId = String(t.ticket_code || t.client_trade_id || t.id).trim();
 
     return (
-      <tr key={t.id} className="border-b border-white/5 hover:bg-white/[0.02] transition-colors">
+      <tr key={singleTicketId || t.id} className="border-b border-white/5 hover:bg-white/[0.02] transition-colors">
         <td className="py-3 px-3 text-xs">
-          <div className="font-semibold text-white">#{t.id} · {t.email || t.username || `User #${t.user_id}`}</div>
+          <div className="font-mono font-bold text-[#F5A623]">{singleTicketId}</div>
+          <div className="font-semibold text-white">{t.email || t.username || `User #${t.user_id}`}</div>
           <div className="text-[11px] text-slate-400">
-            ID: {t.user_id}{t.full_name ? ` · ${t.full_name}` : ""}
+            User #{t.user_id}{t.full_name ? ` · ${t.full_name}` : ""}
           </div>
         </td>
         <td className="py-3 px-3 text-xs">

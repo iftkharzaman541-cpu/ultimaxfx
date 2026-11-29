@@ -316,6 +316,7 @@ const prevSpotPriceRef = useRef<number | null>(null);
     sl?: number;
     openedAt: string;
   }>>([]);
+  const [recentlyOpenedIds] = React.useState(() => new Map());
   const [editingTpSlId, setEditingTpSlId] = useState<string | null>(null);
   const [tpSlDrafts, setTpSlDrafts] = useState<Record<string, { tp: string; sl: string }>>({});
   const tpSlGraceRef = useRef<number>(0);
@@ -387,16 +388,22 @@ const prevSpotPriceRef = useRef<number | null>(null);
     );
     setTradeHistory((prev) => [...enriched, ...prev]);
   };
+  const makeUniqueTicketId = React.useCallback((prefix = "UFX-TKT") => {
+    const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+    const ts = Date.now().toString(36).toUpperCase();
+    return `${prefix}-${ts}-${rand}`;
+  }, []);
+
   const dedupeTradeHistoryList = React.useCallback((list: Array<any>) => {
     if (!Array.isArray(list)) return [];
     const seen = new Set<string>();
     const out: Array<any> = [];
     for (const item of list) {
       if (!item || typeof item !== "object") continue;
-      const rawId = String(item.id ?? item.ticketCode ?? "").trim();
-      const cleanId = rawId.replace(/-(sig-)?\d{10,}$/, "");
+      const rawId = String(item.client_trade_id ?? item.clientTradeId ?? item.id ?? item.ticketCode ?? "").trim();
+      const cleanId = rawId.replace(/-(adm-|sig-)?\d{6,}$/, "");
       const ts = item.closedAt ? new Date(item.closedAt).getTime() : NaN;
-      const secBucket = Number.isFinite(ts) ? Math.floor(ts / 5000) : String(item.closedAt || "");
+      const secBucket = Number.isFinite(ts) ? Math.floor(ts / 2000) : "";
       const sig = [
         String(item.side || "").toUpperCase(),
         Number(item.entryPrice ?? item.entry_price ?? 0).toFixed(2),
@@ -404,7 +411,7 @@ const prevSpotPriceRef = useRef<number | null>(null);
         Number(item.pnl ?? item.realized_pnl ?? 0).toFixed(2),
         secBucket,
       ].join("|");
-      if ((cleanId && seen.has("id:" + cleanId)) || seen.has("sig:" + sig)) {
+      if ((cleanId && seen.has("id:" + cleanId)) || (!cleanId && seen.has("sig:" + sig))) {
         continue;
       }
       if (cleanId) seen.add("id:" + cleanId);
@@ -572,7 +579,7 @@ const prevSpotPriceRef = useRef<number | null>(null);
                   pnl: pnlVal,
                   roe: roeVal,
                   reason: srv?.close_reason || "Admin Closed",
-                  closedAt: new Date().toLocaleTimeString(),
+                  closedAt: new Date().toISOString(),
                   tradingPoolAfter: srv?.trading_pool_after,
                   availableBalanceAfter: srv?.available_balance_after,
                 };
@@ -628,15 +635,35 @@ const prevSpotPriceRef = useRef<number | null>(null);
         try {
           const parsed = ds?.trade_state_json ? JSON.parse(ds.trade_state_json) : null;
           if (parsed && typeof parsed === "object") {
-            if (Array.isArray(parsed.openPositions)) setOpenPositions(parsed.openPositions);
+            if (Array.isArray(parsed.openPositions)) {
+              setOpenPositions((prev) => {
+                const now = Date.now();
+                for (const [k, ts] of recentlyOpenedIds.entries()) {
+                  if (now - ts > 30000) recentlyOpenedIds.delete(k);
+                }
+                const serverIds = new Set(parsed.openPositions.map((x: any) => String(x?.id || "")));
+                const protectedLocal = prev.filter((p) => {
+                  const pid = String(p?.id || "");
+                  return (
+                    pid &&
+                    !serverIds.has(pid) &&
+                    recentlyOpenedIds.has(pid) &&
+                    !closingIdsRef.current.has(pid) &&
+                    !adminClosedHandledRef.current.has(pid)
+                  );
+                });
+                return protectedLocal.length > 0 ? [...protectedLocal, ...parsed.openPositions] : parsed.openPositions;
+              });
+            }
             if (Array.isArray(parsed.pendingOrders)) setPendingOrders(parsed.pendingOrders);
             try {
               const resolvedUid = String(d?.user?.id || user?.id || "");
               const lsRaw = null;
               const lsList = lsRaw ? JSON.parse(lsRaw) : [];
+              const tableClosed = Array.isArray(d?.closedTrades) ? d.closedTrades : [];
               const dbList = Array.isArray(parsed.tradeHistory) ? parsed.tradeHistory : [];
               const seen = new Set();
-              const merged = [...dbList, ...(Array.isArray(lsList) ? lsList : [])].filter((item) => {
+              const merged = [...tableClosed, ...dbList, ...(Array.isArray(lsList) ? lsList : [])].filter((item) => {
                 const k = String(item?.id || item?.ticketCode || item?.closedAt || JSON.stringify(item));
                 if (seen.has(k)) return false;
                 seen.add(k);
@@ -644,7 +671,11 @@ const prevSpotPriceRef = useRef<number | null>(null);
               });
               const __dedupedMerged = dedupeTradeHistoryList(merged); if (__dedupedMerged.length > 0) setTradeHistory(__dedupedMerged);
             } catch {
-              if (Array.isArray(parsed.tradeHistory)) setTradeHistory(parsed.tradeHistory);
+              const fallbackClosed = [
+                ...(Array.isArray(d?.closedTrades) ? d.closedTrades : []),
+                ...(Array.isArray(parsed.tradeHistory) ? parsed.tradeHistory : []),
+              ];
+              if (fallbackClosed.length > 0) setTradeHistory(dedupeTradeHistoryList(fallbackClosed));
             }
             if (parsed.orderType === "Market" || parsed.orderType === "Limit") setOrderType(parsed.orderType);
             if (parsed.marginMode === "Cross" || parsed.marginMode === "Isolated") setMarginMode(parsed.marginMode);
@@ -830,7 +861,7 @@ const prevSpotPriceRef = useRef<number | null>(null);
             pnl: pnlUsd,
             roe: roePct,
             reason: `Signal Auto-Close (${isPrimePlan ? 'Prime 3x=1%' : 'Standard 2x=1%'})`,
-            closedAt: new Date().toLocaleTimeString(),
+            closedAt: new Date().toISOString(),
           };
         })
       );
@@ -1386,8 +1417,25 @@ const prevSpotPriceRef = useRef<number | null>(null);
         if (sourceOpen !== null) {
           const filteredOpen = sourceOpen.filter((p: any) => !adminClosedHandledRef.current.has(String(p?.id || "")) && !closingIdsRef.current.has(String(p?.id || "")));
           setOpenPositions((prev) => {
-            const nextStr = JSON.stringify(filteredOpen);
-            return JSON.stringify(prev) === nextStr ? prev : filteredOpen;
+            const now = Date.now();
+            for (const [k, ts] of recentlyOpenedIds.entries()) {
+              if (now - ts > 30000) recentlyOpenedIds.delete(k);
+            }
+            const serverIds = new Set(filteredOpen.map((x: any) => String(x?.id || "")));
+            const protectedLocal = prev.filter((p) => {
+              const pid = String(p?.id || "");
+              return (
+                pid &&
+                !serverIds.has(pid) &&
+                recentlyOpenedIds.has(pid) &&
+                !closingIdsRef.current.has(pid) &&
+                !adminClosedHandledRef.current.has(pid) &&
+                !recentlyClosedIdsRef.current.has(pid)
+              );
+            });
+            const merged = protectedLocal.length > 0 ? [...protectedLocal, ...filteredOpen] : filteredOpen;
+            const nextStr = JSON.stringify(merged);
+            return JSON.stringify(prev) === nextStr ? prev : merged;
           });
         }
       } catch {}
@@ -1402,7 +1450,7 @@ const prevSpotPriceRef = useRef<number | null>(null);
             const k = String(item?.id || (item as any)?.ticketCode || "");
             if (k && !map.has(k)) map.set(k, item);
           }
-          return Array.from(map.values());
+          return dedupeTradeHistoryList(Array.from(map.values()));
         });
       }
       const incomingNotifs = Array.isArray(data.notifications) ? data.notifications : [];
@@ -3068,7 +3116,7 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
               }
               openingOrderLockRef.current = { ts: __nowMs, sig: __orderSig };
               const pos = {
-                id: "POS-" + Math.floor(100000 + Math.random() * 900000) + "-" + (__nowMs % 10000),
+                id: makeUniqueTicketId("UFX-TKT"),
                 side,
                 entryPrice: fillPrice,
                 margin: Number(marginNum.toFixed(2)),
@@ -3078,6 +3126,7 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
                 sl: Number(slPrice) > 0 ? Number(slPrice) : undefined,
                 openedAt: new Date().toTimeString().slice(0, 8),
               };
+              recentlyOpenedIds.set(String(pos.id), Date.now());
               setOpenPositions((prev) => {
                 const __closedAtMap = recentlyClosedIdsRef.current;
                 const __nowClean = Date.now();
@@ -3193,6 +3242,8 @@ const closePositionAtPrice = (posId: string, exitPriceOverride: number, reasonTe
   });
 
   closingIdsRef.current.add(String(posId));
+  recentlyOpenedIds.delete(String(posId));
+  recentlyOpenedIds.delete(String(target.id));
   closingIdsRef.current.add(String(target.id));
   setOpenPositions((prev) => prev.filter((x) => String(x.id) !== String(posId) && String(x.id) !== String(target.id)));
   setEditingTpSlId((cur) => (cur === posId ? null : cur));
@@ -3225,13 +3276,18 @@ const closePositionAtPrice = (posId: string, exitPriceOverride: number, reasonTe
 };
 
 const handleClosePosition = (posId: string) => {
-  const target = openPositions.find((x) => x.id === posId);
+  const idStr = String(posId || "").trim();
+  if (!idStr || closingIdsRef.current.has(idStr)) return;
+  const target = openPositions.find((x) => String(x.id) === idStr);
   if (!target) return;
   const liveP = Number(goldData.price || 0);
   const closeP = liveP > 0 ? liveP : (target.side === "BUY" ? bestBid : bestAsk);
   const lotForClose = Math.max(0.01, Number((target as any).lotSize ?? target.sizeOz ?? 0.01));
   const pnl = computeForexPnlUsd(target.side, Number(target.entryPrice || closeP), closeP, lotForClose);
   const roe = target.margin > 0 ? Number(((pnl / target.margin) * 100).toFixed(2)) : 0;
+
+  closingIdsRef.current.add(idStr);
+  recentlyOpenedIds.delete(idStr);
 
   const prevPool = Number((user as any)?.trading_pool ?? 0);
   const prevAvail = Number((user as any)?.withdrawable_balance ?? 0);
@@ -3248,7 +3304,9 @@ const handleClosePosition = (posId: string) => {
     tradeMeta: { tradeId: target.id, symbol: "XAUUSD", side: target.side },
   });
 
-  setOpenPositions((prev) => prev.filter((x) => x.id !== posId));
+  const remainingOpen = openPositions.filter((x) => String(x.id) !== idStr);
+  setOpenPositions(remainingOpen);
+  setEditingTpSlId((cur) => (cur === posId ? null : cur));
   setUser((prev: any) =>
     prev
       ? {
@@ -3259,112 +3317,68 @@ const handleClosePosition = (posId: string) => {
         }
       : prev
   );
-  closingIdsRef.current.add(String(target.id));
-  const closedEntry = {
-      id: target.id,
-      side: target.side,
-      entryPrice: target.entryPrice,
-      exitPrice: Number(closeP.toFixed(2)),
-      margin: target.margin,
-      leverage: target.leverage,
-      pnl,
-      roe,
-      closedAt: new Date().toLocaleTimeString(),
-      tradingPoolAfter: engineOut.state.tradingPool,
-      availableBalanceAfter: engineOut.state.availableBalance,
-    };
-    setTradeHistory((prev) => { const __rawPrev = prev;
-      const nextHist = [closedEntry, ...prev.filter((h) => String(h?.id) !== String(closedEntry.id))];
-      try {
-        const uidStr = String((user as any)?.id || "");
-      } catch {}
-      if ((user as any)?.id) {
-        void fetch("/api/dashboard/action", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({
-            action: "save_dashboard_state",
-            userId: Number((user as any).id),
-            tradeState: {
-              openPositions: openPositions.filter((x) => x.id !== posId),
-              pendingOrders,
-              tradeHistory: nextHist,
-              orderType,
-              marginMode,
-              leverage: 1,
-              orderAmount: (Math.max(0.01, Number(forexLot || 0.01)) * 1000).toFixed(2),
-            },
-          }),
-        }).catch(() => {});
-      }
-      return nextHist;
-    });
 
-  void (async () => {
-  try {
-    const res = await fetch("/api/trades/close", {
+  const closedEntry = {
+    id: String(target.id),
+    side: target.side,
+    entryPrice: target.entryPrice,
+    exitPrice: Number(closeP.toFixed(2)),
+    margin: target.margin,
+    leverage: target.leverage,
+    pnl,
+    roe,
+    closedAt: new Date().toISOString(),
+    tradingPoolAfter: engineOut.state.tradingPool,
+    availableBalanceAfter: engineOut.state.availableBalance,
+  };
+
+  const nextHist = dedupeTradeHistoryList([
+    closedEntry,
+    ...tradeHistory.filter((h) => String((h as any)?.id ?? (h as any)?.client_trade_id ?? (h as any)?.ticketCode ?? "") !== idStr),
+  ]);
+  setTradeHistory(nextHist);
+
+  const uId = Number((user as any)?.id || 0);
+  const uEmail = String((user as any)?.email || "");
+  if (uId) {
+    void fetch("/api/trades/close", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      credentials: "include",
       body: JSON.stringify({
-        userId: Number((user as any)?.id || 0),
-        email: String((user as any)?.email || ""),
-        clientTradeId: String(target.id),
-        ticketCode: String((target as any).ticketCode || target.id),
-        tradeId: Number((target as any).dbId || 0) || undefined,
-        reason: "User Closed",
+        userId: uId,
+        email: uEmail,
+        clientTradeId: idStr,
+        ticketCode: idStr,
         symbol: "XAUUSD",
         side: target.side,
-        entryPrice: Number((target.entryPrice ?? closeP).toFixed(2)),
-        lotSize: Number((target.sizeOz ?? forexLot ?? 0.01)),
-        realizedPnl: pnl,
+        lotSize: lotForClose,
+        entryPrice: Number(target.entryPrice || closeP),
         exitPrice: Number(closeP.toFixed(2)),
+        realizedPnl: pnl,
+        tradingPool: engineOut.state.tradingPool,
+        availableBalance: engineOut.state.availableBalance,
+        poolTarget: engineOut.state.poolTarget,
+        reason: "User Closed",
       }),
-    });
-    const data = await res.json();
-    if (res.ok && data?.ok) {
-      setTimeout(() => { closingIdsRef.current.delete(String(target.id)); }, 1500);
-    } else if (!res.ok) {
-      closingIdsRef.current.delete(String(target.id));
-      notify("error", String(data?.error || "Failed to close trade"));
-    }
-    if (res.ok && data?.ok && data?.balances) {
-      setUser((prev: any) =>
-        prev
-          ? {
-              ...prev,
-              id: prev.id || data.userId,
-              trading_pool: Number(data.balances.trading_pool ?? prev.trading_pool ?? 0),
-              withdrawable_balance: Number(
-                data.balances.withdrawable_balance ??
-                  data.balances.available_balance ??
-                  prev.withdrawable_balance ??
-                  0
-              ),
-              pool_target: Number(data.balances.pool_target ?? prev.pool_target ?? 0),
-            }
-          : prev
-      );
-      setTradeHistory((prev) =>
-        prev.map((item) =>
-          item.id === target.id
-            ? {
-                ...item,
-                tradingPoolAfter: Number(data.balances.trading_pool ?? item.tradingPoolAfter ?? 0),
-                availableBalanceAfter: Number(
-                  data.balances.withdrawable_balance ??
-                    data.balances.available_balance ??
-                    item.availableBalanceAfter ??
-                    0
-                ),
-              }
-            : item
-        )
-      );
-    }
-  } catch {}
-})();
-};
+    }).catch(() => {});
+
+    void fetch("/api/dashboard/action", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        action: "save_dashboard_state",
+        userId: uId,
+        tradeState: {
+          openPositions: remainingOpen,
+          pendingOrders,
+          tradeHistory: nextHist,
+        },
+      }),
+    }).catch(() => {});
+  }
+};;
 
             return (
               <div className="space-y-3.5">

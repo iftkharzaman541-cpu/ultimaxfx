@@ -422,9 +422,7 @@ export async function POST(req: NextRequest) {
         [nextAvail, userId]
       );
 
-      const ticketCode =
-        trade.ticket_code ||
-        `UFX-TKT-${Date.now().toString(36).toUpperCase()}-${userId}-${Math.floor(100 + Math.random() * 900)}`;
+      const ticketCode = String(trade.ticket_code || trade.client_trade_id || "").trim() || `UFX-TKT-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 
       const updRes = await client.query(
         `UPDATE trades
@@ -543,8 +541,8 @@ export async function POST(req: NextRequest) {
 
     const ins = await client.query(
       `INSERT INTO trades
-         (user_id, client_trade_id, symbol, side, lot_size, entry_price, tp, sl, margin, leverage, last_mark_price, status, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'OPEN', NOW(), NOW())
+         (user_id, client_trade_id, ticket_code, symbol, side, lot_size, entry_price, tp, sl, margin, leverage, last_mark_price, status, created_at, updated_at)
+       VALUES ($1, $2, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'OPEN', NOW(), NOW())
        RETURNING id`,
       [
         userId,
