@@ -228,7 +228,7 @@ export default function DashboardShell({ initialTab }: { initialTab?: TabId }) {
       } catch {}
     };
     void syncMarkets();
-    const timer = setInterval(syncMarkets, 5000);
+    const timer = setInterval(syncMarkets, 2000);
     return () => {
       active = false;
       clearInterval(timer);
@@ -1605,6 +1605,35 @@ const prevSpotPriceRef = useRef<number | null>(null);
     }
   };
 
+  const handleLogoutRef = useRef(handleLogout);
+  handleLogoutRef.current = handleLogout;
+
+  useEffect(() => {
+    if (!user) return;
+    const INACTIVITY_TIMEOUT_MS = 15 * 60 * 1000;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const resetTimer = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        void handleLogoutRef.current();
+      }, INACTIVITY_TIMEOUT_MS);
+    };
+
+    const events = ["mousemove", "mousedown", "keydown", "scroll", "touchstart", "click"];
+    for (const ev of events) {
+      window.addEventListener(ev, resetTimer, { passive: true });
+    }
+    resetTimer();
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      for (const ev of events) {
+        window.removeEventListener(ev, resetTimer);
+      }
+    };
+  }, [user]);
+
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [notifMenuOpen, setNotifMenuOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
@@ -2784,7 +2813,7 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
                 <div className="ufx-card rounded-2xl p-5 space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-white">📈 LIVE MARKETS</h3>
-                    <span className="text-xs text-emerald-400 flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-400 " /> Real-time</span>
+                    <span className="text-xs text-emerald-400 flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" /> TradingView Live</span>
                   </div>
                   <div className="flex items-center gap-2">
                     {(["Forex", "Indices", "Stocks", "Crypto"] as const).map((cat) => (
@@ -2794,18 +2823,42 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
                     ))}
                   </div>
                   <div className="space-y-2">
-                    {(liveMarketData[marketCategory] || MARKET_DATA[marketCategory]).map((item) => (
-                      <div key={item.pair} onClick={() => setActiveTab("signals")} title="Open Live Terminal" className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#090D16] hover:bg-white/[0.04] border border-white/[0.05] hover:border-[#F5A623]/30 transition-colors cursor-pointer">
-                        <div>
-                          <p className="text-xs font-bold text-white">{item.pair}</p>
-                          <p className="text-[11px] text-slate-400">{item.name}</p>
+                    {(liveMarketData[marketCategory] || MARKET_DATA[marketCategory]).map((item) => {
+                      const prevRow = (MARKET_DATA[marketCategory] || []).find((m) => m.pair === item.pair);
+                      const curNum = Number(String(item.price || "0").replace(/,/g, ""));
+                      const baseNum = Number(String(prevRow?.price || item.price || "0").replace(/,/g, ""));
+                      const deltaDiff = Number.isFinite(curNum) && Number.isFinite(baseNum) ? curNum - baseNum : 0;
+                      const tickDir: "up" | "down" | "flat" =
+                        deltaDiff > 0 ? "up" : deltaDiff < 0 ? "down" : item.up ? "up" : "down";
+                      const isGreen = tickDir === "up";
+                      return (
+                        <div
+                          key={item.pair}
+                          onClick={() => setActiveTab("signals")}
+                          title="Open Live Terminal"
+                          className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl border transition-all duration-300 cursor-pointer ${
+                            isGreen
+                              ? "bg-emerald-500/[0.06] hover:bg-emerald-500/[0.11] border-emerald-500/20 hover:border-emerald-400/40"
+                              : "bg-rose-500/[0.06] hover:bg-rose-500/[0.11] border-rose-500/20 hover:border-rose-400/40"
+                          }`}
+                        >
+                          <div>
+                            <p className="text-xs font-bold text-white">{item.pair}</p>
+                            <p className="text-[11px] text-slate-400">{item.name}</p>
+                          </div>
+                          <div className="text-right">
+                            <p className={`text-xs font-mono font-bold transition-colors duration-300 px-1.5 py-0.5 rounded ${
+                              isGreen
+                                ? "text-emerald-400 bg-emerald-500/15"
+                                : "text-rose-400 bg-rose-500/15"
+                            }`}>
+                              {item.price} <span className="text-[10px]">{isGreen ? "▲" : "▼"}</span>
+                            </p>
+                            <p className={`text-[11px] font-semibold mt-0.5 ${isGreen ? "text-emerald-400" : "text-rose-400"}`}>{item.change}</p>
+                          </div>
                         </div>
-                        <div className="text-right">
-                          <p className="text-xs font-mono font-bold text-white">{item.price}</p>
-                          <p className={`text-[11px] font-semibold ${item.up ? "text-emerald-400" : "text-rose-400"}`}>{item.change}</p>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
 
