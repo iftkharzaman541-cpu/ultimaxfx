@@ -436,6 +436,13 @@ const prevSpotPriceRef = useRef<number | null>(null);
     // - Deposits set Trading Pool
     // - Profits add to Available Balance (Trading Pool stays unchanged)
     // - Losses deplete Available Balance to $0.00 first, then reduce Trading Pool
+    const newestTrade = Array.isArray(tradeHistory) && tradeHistory.length > 0 ? tradeHistory[0] : null;
+    const newestSnapSum = newestTrade
+      ? Number((newestTrade as any)?.tradingPoolAfter ?? 0) + Number((newestTrade as any)?.availableBalanceAfter ?? 0)
+      : null;
+    if (newestTrade && Number((newestTrade as any)?.pnl || 0) < 0 && newestSnapSum !== null && newestSnapSum <= 0) {
+      return { walletTradingPool: 0, walletAvailableBalance: 0 };
+    }
     if (closedList.length > 0) {
       let pool = depRaw > 0 ? depRaw : curPool;
       let avail = 0;
@@ -1721,7 +1728,15 @@ const prevSpotPriceRef = useRef<number | null>(null);
     { id: "app", label: "Get the App", icon: "⬇" },
   ];
 
-  const totalAssets = Number((Number(user?.trading_pool || 0) + Math.max(0, Number(user?.withdrawable_balance || 0))).toFixed(2));
+  const totalAssets = (() => {
+    const rawPool = Number(user?.trading_pool || 0);
+    const rawAvail = Number(user?.withdrawable_balance || 0);
+    const histList = dedupeTradeHistoryList(tradeHistory);
+    if (histList.length > 0 && rawPool <= 0 && rawAvail <= 0 && Number(histList[0]?.pnl || 0) < 0) {
+      return 0;
+    }
+    return Number((rawPool + Math.max(0, rawAvail)).toFixed(2));
+  })();
   const kycStepsDone = (user?.email_verified ? 1 : 0) + (user?.kyc_status === "Verified" ? 1 : 0);
   const capPercent = user && user.trading_pool > 0 ? Math.min(300, Math.round((user.total_earnings / user.trading_pool) * 100)) : 0;
   const referralUrl = `https://ultimaxfx.com/register?ref=${user?.referral_code || "UFX8842X"}`;
@@ -4474,7 +4489,7 @@ const handleClosePosition = (posId: string) => { /* handleClosePosition_MARKET_G
                                     </div>
                                     <div className="text-right">
                                       <p className="text-[9px] uppercase tracking-wider text-slate-400 font-sans">Balance</p>
-                                      <p className="text-xs font-semibold text-amber-300 mt-0.5">${(Number((h as any).tradingPoolAfter ?? (user as any)?.trading_pool ?? 0) + Number((h as any).availableBalanceAfter ?? (user as any)?.withdrawable_balance ?? 0)).toFixed(2)}</p>
+                                      <p className="text-xs font-semibold text-amber-300 mt-0.5">${(() => { const pVal = (h as any).tradingPoolAfter; const aVal = (h as any).availableBalanceAfter; const hasSnap = pVal !== undefined && pVal !== null && aVal !== undefined && aVal !== null; const snapSum = Number(pVal || 0) + Number(aVal || 0); return (hasSnap && snapSum > 0 ? snapSum : totalAssets).toFixed(2); })()}</p>
                                     </div>
                                   </div>
                                 </div>
@@ -4507,7 +4522,7 @@ const handleClosePosition = (posId: string) => { /* handleClosePosition_MARKET_G
                                     {h.pnl >= 0 ? "+" : ""}${h.pnl.toFixed(2)}
                                   </td>
                                   <td className="py-2 font-semibold text-[#F5A623]">
-                        ${(Number((h as any).tradingPoolAfter ?? (user as any)?.trading_pool ?? 0) + Number((h as any).availableBalanceAfter ?? (user as any)?.withdrawable_balance ?? 0)).toFixed(2)}
+                        ${(() => { const pVal = (h as any).tradingPoolAfter; const aVal = (h as any).availableBalanceAfter; const hasSnap = pVal !== undefined && pVal !== null && aVal !== undefined && aVal !== null; const snapSum = Number(pVal || 0) + Number(aVal || 0); return (hasSnap && snapSum > 0 ? snapSum : totalAssets).toFixed(2); })()}
                       </td>
                       <td className="py-2 text-right text-slate-400 whitespace-nowrap">
   {(() => {
