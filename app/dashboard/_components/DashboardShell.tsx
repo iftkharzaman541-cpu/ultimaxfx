@@ -4470,11 +4470,11 @@ const handleClosePosition = (posId: string) => { /* handleClosePosition_MARKET_G
                                     </div>
                                     <div>
                                       <p className="text-[9px] uppercase tracking-wider text-slate-400 font-sans">Close</p>
-                                      <p className="text-xs font-semibold text-white mt-0.5">${Number(h.closePrice || 0).toFixed(2)}</p>
+                                      <p className="text-xs font-semibold text-white mt-0.5">${Number((h as any).exitPrice ?? h.closePrice ?? 0).toFixed(2)}</p>
                                     </div>
                                     <div className="text-right">
                                       <p className="text-[9px] uppercase tracking-wider text-slate-400 font-sans">Balance</p>
-                                      <p className="text-xs font-semibold text-amber-300 mt-0.5">${Number(h.balanceAfter || 0).toFixed(2)}</p>
+                                      <p className="text-xs font-semibold text-amber-300 mt-0.5">${(Number((h as any).tradingPoolAfter ?? (user as any)?.trading_pool ?? 0) + Number((h as any).availableBalanceAfter ?? (user as any)?.withdrawable_balance ?? 0)).toFixed(2)}</p>
                                     </div>
                                   </div>
                                 </div>
