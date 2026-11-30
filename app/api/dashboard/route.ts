@@ -361,17 +361,92 @@ export async function GET(req: NextRequest) {
       notify_payout: u.notify_payout !== false,
       notify_referral: u.notify_referral !== false,
     };
+    const userNotifRows = await safeQuery(
+      "SELECT id, user_id, title, message, kind, is_read, created_at FROM user_notifications WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 50",
+      [u.id]
+    );
+    const userLogRows = await safeQuery(
+      "SELECT id, user_id, action_type, details, actor, created_at FROM ufx_user_logs WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 30",
+      [u.id]
+    );
 
-    const notifications = (txRows || []).slice(0, 20).map((t: any, idx: number) => {
-      const nid = String(t.id || idx);
-      return {
+    const seenNotifIds = new Set<string>();
+    const mergedNotifs: Array<{
+      id: string;
+      title: string;
+      message: string;
+      body: string;
+      kind: string;
+      time: string;
+      read: boolean;
+      unread: boolean;
+      ts: number;
+    }> = [];
+
+    for (const r of userNotifRows || []) {
+      const nid = String(r?.id ?? "");
+      if (!nid || seenNotifIds.has(nid)) continue;
+      seenNotifIds.add(nid);
+      const ts = r?.created_at ? new Date(r.created_at).getTime() : Date.now();
+      const isRead = Boolean(r?.is_read) || readNotifIds.includes(nid);
+      const msgText = String(r?.message || "");
+      mergedNotifs.push({
         id: nid,
-        title: String(t.type || "Account Update"),
-        message: String(t.description || ""),
-        time: t.created_at ? new Date(t.created_at).toISOString() : new Date().toISOString(),
-        read: readNotifIds.includes(nid),
-      };
-    });
+        title: String(r?.title || r?.kind || "Notification"),
+        message: msgText,
+        body: msgText,
+        kind: String(r?.kind || "info"),
+        time: new Date(ts).toISOString(),
+        read: isRead,
+        unread: !isRead,
+        ts,
+      });
+    }
+
+    for (const t of txRows || []) {
+      const nid = `tx_${u.id}_${t?.id}`;
+      if (seenNotifIds.has(nid)) continue;
+      seenNotifIds.add(nid);
+      const ts = t?.created_at ? new Date(t.created_at).getTime() : Date.now();
+      const isRead = readNotifIds.includes(nid);
+      const amtStr = t?.amount != null ? ` (${Number(t.amount).toFixed(2)} USDT)` : "";
+      const stStr = t?.status ? ` — ${t.status}` : "";
+      const msgText = `${String(t?.description || "")}${stStr}`.trim();
+      mergedNotifs.push({
+        id: nid,
+        title: `${String(t?.type || "Transaction")}${amtStr}`,
+        message: msgText,
+        body: msgText,
+        kind: "transaction",
+        time: new Date(ts).toISOString(),
+        read: isRead,
+        unread: !isRead,
+        ts,
+      });
+    }
+
+    for (const l of userLogRows || []) {
+      const nid = `log_${u.id}_${l?.id}`;
+      if (seenNotifIds.has(nid)) continue;
+      seenNotifIds.add(nid);
+      const ts = l?.created_at ? new Date(l.created_at).getTime() : Date.now();
+      const isRead = readNotifIds.includes(nid);
+      const msgText = String(l?.details || "");
+      mergedNotifs.push({
+        id: nid,
+        title: String(l?.action_type || "Activity"),
+        message: msgText,
+        body: msgText,
+        kind: "activity",
+        time: new Date(ts).toISOString(),
+        read: isRead,
+        unread: !isRead,
+        ts,
+      });
+    }
+
+    mergedNotifs.sort((a, b) => b.ts - a.ts);
+    const cleanNotifications = mergedNotifs.slice(0, 30).map(({ ts, ...rest }) => rest);
 
     return NextResponse.json({
       authenticated: true,
@@ -384,7 +459,7 @@ export async function GET(req: NextRequest) {
         ...(Array.isArray(l3Rows) ? l3Rows : []).map((r: any) => ({ ...r, level: 3, sponsor: r.sponsor_username || r.referred_by || "" })),
       ],
       tickets: finalUserTickets,
-      notifications,
+      notifications: cleanNotifications,
       locks: lockRows,
       openTrades,
       closedTrades: closedTradesList,

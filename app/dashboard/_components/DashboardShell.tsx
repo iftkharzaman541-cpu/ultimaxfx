@@ -2255,7 +2255,7 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
                               </div>
                               <div className="text-[11px] text-slate-300 mt-0.5 leading-relaxed">{cleanBody}</div>
                               {item.time && (
-                                <div className="text-[10px] text-slate-400 mt-1">{item.time}</div>
+                                <div className="text-[10px] text-slate-400 mt-1">{item.time ? new Date(item.time).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : ""}</div>
                               )}
                             </div>
                           </div>
@@ -2562,7 +2562,7 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
                     <span className={item.primeOnly ? "text-[#F5A623]" : "text-slate-400"}>
                       {item.label}:
                     </span>
-                    <span className="font-bold text-white">{item.time}</span>
+                    <span className="font-bold text-white">{item.time ? new Date(item.time).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : ""}</span>
                   </div>
                 ))}
               </div>
