@@ -346,6 +346,8 @@ const prevSpotPriceRef = useRef<number | null>(null);
       exitPrice: number;
       margin: number;
       leverage: number;
+      lotSize?: number;
+      sizeOz?: number;
       pnl: number;
       roe: number;
       reason?: string;
@@ -371,8 +373,11 @@ const prevSpotPriceRef = useRef<number | null>(null);
       runningPool = res.state.tradingPool;
       runningAvail = res.state.availableBalance;
       runningTarget = res.state.poolTarget;
+      const resolvedLot = Math.max(0.01, Number((item as any)?.lotSize ?? (item as any)?.sizeOz ?? 0.01));
       return {
         ...item,
+        lotSize: resolvedLot,
+        sizeOz: resolvedLot,
         tradingPoolAfter: runningPool,
         availableBalanceAfter: runningAvail,
       };
@@ -929,7 +934,7 @@ const prevSpotPriceRef = useRef<number | null>(null);
         let exitP = livePrice;
         const tpVal = Number((pos as any).tp ?? 0);
         const slVal = Number((pos as any).sl ?? 0);
-        if (Date.now() >= tpSlGraceRef.current) {
+        if (true) {
           if (Number.isFinite(tpVal) && tpVal > 0) {
             const tpHit = pos.side === "BUY" ? livePrice >= tpVal : livePrice <= tpVal;
             if (tpHit) {
@@ -3241,6 +3246,7 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
                 entryPrice: fillPrice,
                 margin: Number(marginNum.toFixed(2)),
                 leverage,
+                lotSize: __lotSafe,
                 sizeOz: __lotSafe,
                 tp: Number(tpPrice) > 0 ? Number(tpPrice) : undefined,
                 sl: Number(slPrice) > 0 ? Number(slPrice) : undefined,
