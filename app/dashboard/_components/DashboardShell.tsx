@@ -959,7 +959,8 @@ const prevSpotPriceRef = useRef<number | null>(null);
         const uId = Number((user as any)?.id || 0);
         const uEmail = String((user as any)?.email || "");
         const preparedClosed = closedList.map(({ pos, exitP, reason }) => {
-          const lotForClose = Math.max(0.01, Number((pos as any).lotSize ?? pos.sizeOz ?? 0.01));
+          const rawLot = Number((pos as any).lotSize ?? pos.sizeOz ?? forexLot ?? 0.01);
+          const lotForClose = Math.max(0.01, Number(rawLot.toFixed(2)));
           const pnl = computeForexPnlUsd(pos.side, Number(pos.entryPrice || exitP), exitP, lotForClose);
           const roe = pos.margin > 0 ? Number(((pnl / pos.margin) * 100).toFixed(2)) : 0;
           if (uId) {
@@ -989,6 +990,8 @@ const prevSpotPriceRef = useRef<number | null>(null);
             exitPrice: Number(exitP.toFixed(2)),
             margin: pos.margin,
             leverage: pos.leverage,
+            lotSize: lotForClose,
+            sizeOz: lotForClose,
             pnl,
             roe,
             reason,
