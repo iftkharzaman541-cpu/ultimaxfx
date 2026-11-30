@@ -2452,14 +2452,29 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
           day: "2-digit",
           year: "numeric",
         });
-        const formatSig = (t: string) => {
-          const m = String(t || "").trim().match(/^(\d{1,2}):(\d{2})$/);
-          if (!m) return String(t || "").trim();
-          const h = parseInt(m[1], 10);
-          const min = m[2];
-          const ampm = h >= 12 ? "PM" : "AM";
-          const h12 = h % 12 === 0 ? 12 : h % 12;
-          return `${h12}:${min} ${ampm}`;
+        const formatSig = (t: unknown) => {
+          const raw = String(t ?? "").trim();
+          if (!raw || raw.toLowerCase() === "invalid date") return "";
+          const m = raw.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+          if (m) {
+            const h = parseInt(m[1], 10);
+            const min = m[2];
+            if (!Number.isNaN(h) && h >= 0 && h <= 23) {
+              const ampm = h >= 12 ? "PM" : "AM";
+              const h12 = h % 12 === 0 ? 12 : h % 12;
+              return `${h12}:${min} ${ampm}`;
+            }
+          }
+          const parsed = new Date(raw);
+          if (!Number.isNaN(parsed.getTime())) {
+            return parsed.toLocaleTimeString("en-US", {
+              timeZone: "Asia/Karachi",
+              hour: "numeric",
+              minute: "2-digit",
+              hour12: true,
+            });
+          }
+          return "";
         };
         const s1 = ufxCustomTimes[0] ? formatSig(ufxCustomTimes[0]) : "1:36 PM";
         const s2 = ufxCustomTimes[1] ? formatSig(ufxCustomTimes[1]) : "3:00 PM";
@@ -2562,7 +2577,7 @@ const res = await fetch("/api/market/gold?tf=" + encodeURIComponent(signalTimefr
                     <span className={item.primeOnly ? "text-[#F5A623]" : "text-slate-400"}>
                       {item.label}:
                     </span>
-                    <span className="font-bold text-white">{item.time ? new Date(item.time).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : ""}</span>
+                    <span className="font-bold text-white">{item.time}</span>
                   </div>
                 ))}
               </div>
