@@ -883,12 +883,10 @@ const prevSpotPriceRef = useRef<number | null>(null);
 
     // Auto-execute Pending Limit Orders & TP/SL on every live price tick
   useEffect(() => {
-    if (activeTab !== "signals") return;
-    if (editingTpSlId !== null) return;
-    const curPrice = goldData.price;
+    const curPrice = Number(goldData.price || 0);
     if (!curPrice || curPrice <= 0) return;
 
-    if (pendingOrders.length > 0) {
+    if (activeTab === "signals" && editingTpSlId === null && pendingOrders.length > 0) {
       const triggered: typeof pendingOrders = [];
       const remaining: typeof pendingOrders = [];
       for (const ord of pendingOrders) {
@@ -924,8 +922,7 @@ const prevSpotPriceRef = useRef<number | null>(null);
     }
 
     if (openPositions.length > 0) {
-      const livePrice = Number(goldData.price || 0);
-      if (livePrice <= 0) return;
+      const livePrice = curPrice;
       const closedList: Array<{ pos: (typeof openPositions)[number]; exitP: number; reason: string }> = [];
       for (const pos of openPositions) {
         let hitReason = "";
@@ -954,25 +951,46 @@ const prevSpotPriceRef = useRef<number | null>(null);
         const closedIds = new Set(closedList.map((x) => x.pos.id));
         setOpenPositions((prev) => prev.filter((item) => !closedIds.has(item.id)));
         setEditingTpSlId((cur) => (cur && closedIds.has(cur) ? null : cur));
-        applyClosedTradesToPoolAndHistory(
-          closedList.map(({ pos, exitP, reason }) => {
-            const lotForClose = Math.max(0.01, Number((pos as any).lotSize ?? pos.sizeOz ?? 0.01));
-            const pnl = computeForexPnlUsd(pos.side, Number(pos.entryPrice || exitP), exitP, lotForClose);
-            const roe = pos.margin > 0 ? Number(((pnl / pos.margin) * 100).toFixed(2)) : 0;
-            return {
-              id: `${pos.id}-${Date.now()}`,
-              side: pos.side,
-              entryPrice: pos.entryPrice,
-              exitPrice: Number(exitP.toFixed(2)),
-              margin: pos.margin,
-              leverage: pos.leverage,
-              pnl,
-              roe,
-              reason,
-              closedAt: new Date().toTimeString().slice(0, 8),
-            };
-          })
-        );
+        const uId = Number((user as any)?.id || 0);
+        const uEmail = String((user as any)?.email || "");
+        const preparedClosed = closedList.map(({ pos, exitP, reason }) => {
+          const lotForClose = Math.max(0.01, Number((pos as any).lotSize ?? pos.sizeOz ?? 0.01));
+          const pnl = computeForexPnlUsd(pos.side, Number(pos.entryPrice || exitP), exitP, lotForClose);
+          const roe = pos.margin > 0 ? Number(((pnl / pos.margin) * 100).toFixed(2)) : 0;
+          if (uId) {
+            void fetch("/api/trades/close", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              credentials: "include",
+              body: JSON.stringify({
+                userId: uId,
+                email: uEmail,
+                clientTradeId: String(pos.id),
+                ticketCode: String((pos as any).ticketCode || pos.id),
+                symbol: "XAUUSD",
+                side: pos.side,
+                lotSize: lotForClose,
+                entryPrice: Number(pos.entryPrice || exitP),
+                exitPrice: Number(exitP.toFixed(2)),
+                realizedPnl: pnl,
+                reason,
+              }),
+            }).catch(() => {});
+          }
+          return {
+            id: `${pos.id}-${Date.now()}`,
+            side: pos.side,
+            entryPrice: pos.entryPrice,
+            exitPrice: Number(exitP.toFixed(2)),
+            margin: pos.margin,
+            leverage: pos.leverage,
+            pnl,
+            roe,
+            reason,
+            closedAt: new Date().toTimeString().slice(0, 8),
+          };
+        });
+        applyClosedTradesToPoolAndHistory(preparedClosed);
         for (const { pos, exitP } of closedList) {
           const lotForClose = Math.max(0.01, Number((pos as any).lotSize ?? pos.sizeOz ?? 0.01));
           const pnl = computeForexPnlUsd(pos.side, Number(pos.entryPrice || exitP), exitP, lotForClose);
