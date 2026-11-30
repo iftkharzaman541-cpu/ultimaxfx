@@ -1438,14 +1438,32 @@ const prevSpotPriceRef = useRef<number | null>(null);
       } catch {}
       if (Array.isArray(data.closedTrades)) {
         setTradeHistory((prev) => { const __rawPrev = prev;
+          const prevByKey = new Map<string, any>();
+          for (const item of Array.isArray(prev) ? prev : []) {
+            const k = String(item?.id || (item as any)?.ticketCode || "");
+            if (k) prevByKey.set(k, item);
+          }
           const map = new Map<string, any>();
           for (const item of data.closedTrades) {
             const k = String(item?.id || item?.ticketCode || item?.dbId || "");
-            if (k) map.set(k, item);
+            if (!k) continue;
+            const existing = prevByKey.get(k);
+            const resolvedLot = Math.max(
+              0.01,
+              Number(item?.lotSize ?? item?.sizeOz ?? existing?.lotSize ?? existing?.sizeOz ?? 0.01)
+            );
+            map.set(k, {
+              ...(existing || {}),
+              ...item,
+              lotSize: resolvedLot,
+              sizeOz: resolvedLot,
+            });
           }
-          for (const item of Array.isArray(prev) ? prev : []) {
-            const k = String(item?.id || (item as any)?.ticketCode || "");
-            if (k && !map.has(k)) map.set(k, item);
+          for (const [k, item] of prevByKey.entries()) {
+            if (!map.has(k)) {
+              const resolvedLot = Math.max(0.01, Number(item?.lotSize ?? item?.sizeOz ?? 0.01));
+              map.set(k, { ...item, lotSize: resolvedLot, sizeOz: resolvedLot });
+            }
           }
           return dedupeTradeHistoryList(Array.from(map.values()));
         });

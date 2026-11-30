@@ -262,6 +262,8 @@ export async function GET(req: NextRequest) {
             entryPrice: Number(r.entry_price || 0),
             margin: Math.max(1, lot * 100),
             leverage: 1,
+            lotSize: lot,
+            sizeOz: lot,
             tp: r.tp != null ? Number(r.tp) : undefined,
             sl: r.sl != null ? Number(r.sl) : undefined,
             createdAt: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
@@ -291,7 +293,8 @@ export async function GET(req: NextRequest) {
           const entry = Number(r.entry_price || 0);
           const exit = Number(r.exit_price || 0);
           const pnl = Number(r.pnl || 0);
-          const margin = Math.max(1, Number(r.lot_size || 0.01) * 100);
+          const lot = Math.max(0.01, Number(r.lot_size || 0.01));
+          const margin = Math.max(1, lot * 100);
           const roe = Number(((pnl / margin) * 100).toFixed(2));
           return {
             id: String(r.client_trade_id || r.ticket_code || r.id),
@@ -300,6 +303,8 @@ export async function GET(req: NextRequest) {
             exitPrice: exit,
             margin,
             leverage: 1,
+            lotSize: lot,
+            sizeOz: lot,
             pnl,
             roe,
             reason: r.close_reason || "Closed",
